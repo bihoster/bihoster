@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.4 - 2026-12-28 - Imagens de marca são conferidas pelo conteúdo, não só pelo nome
+
+- **O problema:** ao enviar logo, favicon, imagem de login ou fundo do Modo TV, o BIHoster só olhava o tipo que o navegador declarava e guardava o arquivo com a extensão do nome enviado. Um arquivo `.html` ou `.svg` com o tipo declarado como imagem era gravado e servido pelo próprio endereço do portal, o que abre caminho para script malicioso (XSS).
+- **Agora:** o servidor confere os primeiros bytes do arquivo (PNG, JPEG ou ICO de verdade), recusa nomes com extensão fora de `.png`, `.jpg`, `.jpeg` e `.ico`, e grava o arquivo com a extensão do conteúdo real. Arquivo recusado não vai para o disco.
+- **Quem envia imagens normais não percebe nada.** Um arquivo que era aceito por engano (por exemplo, um `.html` ou um `.png` que na verdade é SVG) agora recebe erro 400. Imagens já gravadas não são alteradas.
+
 ## 1.65.3 - 2026-12-28 - O cadastro de novas contas agora nasce fechado
 
 - **O problema:** numa instalação nova, qualquer pessoa que alcançasse a tela de login podia criar uma conta sozinha, porque o autocadastro vinha ligado de fábrica.

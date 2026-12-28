@@ -30,7 +30,19 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # estatico da propria origem do app (/static/uploads/...), o que da XSS se alguem abrir o
 # arquivo direto ou algum componente carregar via <object>/<embed> sem sandbox.
 ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/x-icon", "image/vnd.microsoft.icon"}
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".ico"}
 MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5MB
+
+
+def _extension_from_magic_bytes(contents: bytes) -> str | None:
+    """A extensao gravada vem do conteudo real do arquivo, nunca do nome nem do Content-Type que o cliente mandou."""
+    if contents.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if contents.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if contents.startswith(b"\x00\x00\x01\x00"):
+        return ".ico"
+    return None
 
 
 def _get_or_create_settings(db: Session) -> AppSettings:
@@ -245,15 +257,23 @@ def _save_upload(file: UploadFile) -> str:
     if file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=400, detail="Formato de imagem nao suportado")
 
-    extension = Path(file.filename or "").suffix or ".png"
-    filename = f"{uuid.uuid4().hex}{extension}"
-    destination = UPLOAD_DIR / filename
+    # O Content-Type e o nome do arquivo vem do cliente e podem mentir. Quem decide e o conteudo (os primeiros bytes), e o
+    # nome so pode ter uma extensao de imagem da lista fechada -- .html/.svg/.htm nunca vao para o disco, nem com PNG dentro.
+    name_extension = Path(file.filename or "").suffix.lower()
+    if name_extension and name_extension not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Formato de imagem nao suportado")
 
     # Le 1 byte a mais do limite em vez do arquivo inteiro -- um upload de varios GB nao aloca
     # tudo em memoria antes de ser rejeitado (o limite so barrava DEPOIS da leitura completa).
     contents = file.file.read(MAX_UPLOAD_SIZE_BYTES + 1)
     if len(contents) > MAX_UPLOAD_SIZE_BYTES:
         raise HTTPException(status_code=413, detail="Imagem maior que o limite de 5MB")
+    extension = _extension_from_magic_bytes(contents)
+    if extension is None:
+        raise HTTPException(status_code=400, detail="O arquivo nao e uma imagem PNG, JPEG ou ICO valida")
+
+    filename = f"{uuid.uuid4().hex}{extension}"
+    destination = UPLOAD_DIR / filename
     destination.write_bytes(contents)
 
     return f"/static/uploads/{filename}"
