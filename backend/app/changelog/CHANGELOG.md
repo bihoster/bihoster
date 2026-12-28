@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.3 - 2026-12-28 - O task passa a parecer parte do portal
+
+- **Foto, nome e conta:** o portão envia a foto e o resumo da conta. No task, **Minha conta** fica igual à do portal.
+- **Uma Administração só:** o portão envia o nome, as cores, o logo e o fuso do portal. No task ficam só o endereço, o suporte e o e-mail dos avisos.
+- **task 0.3.3:** quem já instalou clica em **Instalar de novo** depois de atualizar; os quadros e cartões ficam guardados.
+
 ## 1.65.2 - 2026-12-28 - Os serviços passam a listar uns aos outros
 
 - **Menu de módulos dentro do serviço:** o portão passa a enviar, junto da identidade assinada, a lista dos outros serviços que a pessoa pode abrir. O task mostra essa lista no quadrado do topo.
