@@ -147,6 +147,8 @@ class SettingsOut(BaseModel):
     no_access_message: Optional[str] = None
     no_access_button: Optional[str] = None
     allow_registration: bool
+    # So verdadeiro numa instalacao sem nenhuma conta ainda e com SETUP_TOKEN definido
+    setup_token_required: bool = False
     google_oauth_enabled: bool
     google_client_id: Optional[str]
     google_client_secret_configured: bool = False

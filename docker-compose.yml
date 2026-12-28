@@ -24,6 +24,7 @@ services:
       # em loop de redirect quando o TLS termina num proxy na frente do backend.
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       # Limite de duracao de uma sessao (horas desde o login). A sessao se renova sozinha, entao
       # sem esse teto ela nunca expiraria. 0 desliga o limite.
       SESSION_MAX_HOURS: ${SESSION_MAX_HOURS:-168}

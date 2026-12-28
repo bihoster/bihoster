@@ -52,7 +52,9 @@ class AppSettings(Base):
     # existentes chegam com NULL; _to_out usa bool() para normalizar antes de devolver ao cliente
     single_collection_redirect = Column(Boolean, default=False, nullable=True)
 
-    allow_registration = Column(Boolean, default=True, nullable=False)
+    # Fechado por padrao: so quem ja e administrador cria contas. A primeira conta (a do administrador) sempre pode ser criada,
+    # mesmo fechado (ver routers/auth.py). Instalacoes que ja tem a linha gravada mantem o valor que tinham.
+    allow_registration = Column(Boolean, default=False, nullable=False)
     google_oauth_enabled = Column(Boolean, default=False, nullable=False)
     google_client_id = Column(String, nullable=True)
     google_client_secret = Column(EncryptedString, nullable=True)  # cifrado em repouso, nunca exposto pela API publica

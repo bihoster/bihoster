@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # Enche os caches do Power BI em segundo plano logo depois que o backend sobe e os renova antes de
     # vencerem (ver app/core/cache_warmup.py). Desligue se nao quiser chamadas ao Power BI sem
     # ninguem usando o portal.
+    # Opcional: quando preenchido, a primeira conta (que vira administradora) so e criada por quem informa este codigo. Evita que
+    # alguem chegue antes do dono numa instalacao nova ja exposta na internet. Depois da primeira conta nao tem mais efeito.
+    setup_token: str = ""
     cache_warmup_enabled: bool = True
     cache_warmup_interval_seconds: int = 240
     # Agendador das assinaturas de relatorio (envio recorrente por e-mail). Desligue com

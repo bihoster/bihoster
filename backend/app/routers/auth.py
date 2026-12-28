@@ -1,3 +1,4 @@
+import hmac
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -122,7 +123,9 @@ def _consume_invites(db: Session, user: User) -> None:
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit("5/minute")
 def register(request: Request, data: UserCreate, db: Session = Depends(get_db)):
-    if not _get_app_settings(db).allow_registration:
+    # Fechado, so a primeira conta (a do administrador) pode ser criada
+    registration_open = _get_app_settings(db).allow_registration
+    if not registration_open and db.query(User.id).first() is not None:
         raise HTTPException(status_code=403, detail="Criacao de conta esta desabilitada nesta instancia")
 
     if db.query(User).filter(User.email == data.email).first():
@@ -135,6 +138,13 @@ def register(request: Request, data: UserCreate, db: Session = Depends(get_db)):
     # concorrentes podem ambos ler count()==0 antes de qualquer commit e virar admin os dois.
     with admin_group_lock:
         is_first_user = db.query(User).count() == 0
+        if not is_first_user and not registration_open:
+            # outro cadastro concorrente criou a primeira conta entre a checagem de cima e este lock
+            raise HTTPException(status_code=403, detail="Criacao de conta esta desabilitada nesta instancia")
+        if is_first_user and settings.setup_token and not hmac.compare_digest(
+            (data.setup_token or "").encode(), settings.setup_token.encode()
+        ):
+            raise HTTPException(status_code=403, detail="Codigo de configuracao inicial invalido")
 
         user = User(
             name=data.name,

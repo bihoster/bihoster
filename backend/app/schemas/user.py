@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -9,6 +10,8 @@ class UserCreate(BaseModel):
     name: str = Field(max_length=200)
     email: EmailStr
     password: str
+    # So usado na primeira conta, quando a instalacao define SETUP_TOKEN
+    setup_token: Optional[str] = Field(default=None, max_length=200)
 
     @field_validator("name")
     @classmethod
