@@ -25,7 +25,6 @@ def _cadastro_aberto_nos_testes(request, monkeypatch):
     from app.models import settings as settings_model
 
     monkeypatch.setattr(settings_model, "DEFAULT_ALLOW_REGISTRATION", True)
-    monkeypatch.setattr(settings_model.AppSettings.__table__.c.allow_registration.default, "arg", True)
 
 
 @pytest.fixture(autouse=True)
