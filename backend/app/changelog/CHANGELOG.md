@@ -12,6 +12,14 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.2 - 2026-12-28 - O limite de tentativas do login passa a valer por pessoa, não para todo mundo junto
+
+- **O problema:** atrás do nginx do próprio BIHoster, todo pedido chegava ao backend com o mesmo IP (o do nginx). O limite de 10 tentativas por minuto do login (e os outros limites por minuto) virava **um balde só para todas as pessoas**: bastava uma pessoa ou um script errar a senha 10 vezes para travar o login de todos.
+- **A correção:** com `TRUST_PROXY_HEADERS=true` no `.env`, o backend passa a usar o IP real de quem chamou, que o nginx grava no `X-Forwarded-For`, e cada IP tem o seu limite. Só vale a entrada que o seu proxy acrescentou no fim da lista, então escrever um `X-Forwarded-For` falso no pedido não ajuda a fugir do limite.
+- **Com `TRUST_PROXY_HEADERS=false` (o padrão) nada muda**: o cabeçalho é ignorado e o limite segue por IP da conexão. Para o limite funcionar por pessoa atrás do nginx do compose, ligue `TRUST_PROXY_HEADERS=true`. Isso é seguro quando a porta 8000 do backend não está exposta na internet (no compose padrão ela não está). **Nunca ligue** com o backend aberto direto na internet.
+- **Mais de um proxy na frente** (por exemplo Caddy ou Cloudflare antes do nginx): defina `TRUSTED_PROXY_HOPS` com o número **exato** de proxies, como `2`. O padrão é `1`. Um número maior que o real faz o limite usar uma entrada forjável do cabeçalho.
+- **Não muda:** o bloqueio temporário da conta depois de várias senhas erradas segue igual e vale por conta, de qualquer IP.
+
 ## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
 
 - **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.

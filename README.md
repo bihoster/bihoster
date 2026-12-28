@@ -115,6 +115,13 @@ Sem isso, o backend nunca enxerga a conexão como HTTPS de verdade e entra num l
 301. **Nunca ative essa variável se o backend estiver exposto direto na internet sem proxy na
 frente** — qualquer cliente poderia forjar o header e escapar dessa checagem.
 
+Essa mesma variável faz o limite de tentativas (login e outras rotas) contar por IP real, usando
+o `X-Forwarded-For` que o nginx do frontend grava. Sem ela, atrás do nginx do compose todo mundo
+divide o mesmo limite. Se houver mais de um proxy na frente do backend, defina também
+`TRUSTED_PROXY_HOPS` (padrão `1`) com o número **exato** de proxies. Um número maior que o real
+faz o limite usar uma entrada que o próprio cliente escreve no `X-Forwarded-For`, e então qualquer
+um foge do limite trocando o cabeçalho.
+
 ### Duração da sessão
 
 A sessão de login se renova sozinha enquanto a tela estiver aberta, então as abas

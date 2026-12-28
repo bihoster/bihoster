@@ -1,4 +1,24 @@
+from fastapi import Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+from app.core.config import settings
+
+
+def client_key(request: Request) -> str:
+    """Chave do limite de taxa: o IP de quem chamou. Atras do nginx do frontend toda requisicao chega do mesmo IP (o do nginx),
+    e o limite viraria um balde unico para todo mundo. Com TRUST_PROXY_HEADERS=true o IP real vem do X-Forwarded-For; sem isso
+    (backend exposto direto) o header e ignorado, porque qualquer cliente poderia forja-lo para fugir do limite.
+
+    O proxy confiavel ACRESCENTA o IP de quem falou com ele no fim da lista ($proxy_add_x_forwarded_for), e o cliente pode
+    mandar entradas falsas no comeco. Por isso vale a entrada contada do fim (TRUSTED_PROXY_HOPS), nunca a primeira."""
+    if settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        hops = max(1, settings.trusted_proxy_hops)
+        if len(parts) >= hops:
+            return parts[-hops]
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=client_key, default_limits=["100/minute"])
