@@ -16,18 +16,16 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def _cadastro_aberto_nos_testes(request, monkeypatch):
-    """Em producao o cadastro nasce fechado (so a 1a conta). Quase todos os testes criam varias contas por /auth/register, entao
-    aqui a linha de configuracoes nova nasce ABERTA. Os testes do padrao de verdade usam @pytest.mark.cadastro_padrao_real."""
+    """ATENCAO: este fixture roda em TODO teste e deixa o cadastro de contas ABERTO. Em producao ele nasce fechado (so a 1a
+    conta), mas quase todos os testes criam varias contas por /auth/register e receberiam 403. Teste que depende do padrao
+    fechado (ou de `new_app_settings` de instalacao nova) precisa do marker `@pytest.mark.cadastro_padrao_real`, como
+    test_registration_default.py e test_qa_registro_padrao.py."""
     if request.node.get_closest_marker("cadastro_padrao_real"):
         return
     from app.models import settings as settings_model
 
+    monkeypatch.setattr(settings_model, "DEFAULT_ALLOW_REGISTRATION", True)
     monkeypatch.setattr(settings_model.AppSettings.__table__.c.allow_registration.default, "arg", True)
-    monkeypatch.setattr(settings_model, "new_app_settings", lambda db: settings_model.AppSettings(id=1, allow_registration=True))
-    from app.routers import auth as auth_router, settings as settings_router
-
-    monkeypatch.setattr(auth_router, "new_app_settings", settings_model.new_app_settings)
-    monkeypatch.setattr(settings_router, "new_app_settings", settings_model.new_app_settings)
 
 
 @pytest.fixture(autouse=True)

@@ -101,10 +101,16 @@ class AppSettings(Base):
     ai_openrouter_monthly_budget = Column(Float, nullable=True)  # dolares por mes so do OpenRouter; nulo ou 0 = sem orcamento
 
 
+# Padrao de uma instalacao nova (o mesmo da coluna). Os testes trocam este valor, ver tests/conftest.py.
+DEFAULT_ALLOW_REGISTRATION = False
+
+
 def new_app_settings(db) -> "AppSettings":
     """A linha de configuracoes criada na primeira vez que alguem a le. Banco SEM contas = instalacao nova: cadastro fechado
     (padrao). Banco COM contas e sem linha = instalacao antiga que nunca abriu as configuracoes: la o cadastro sempre foi livre,
     entao a linha nasce aberta para nao fechar a instalacao no meio do uso (o administrador fecha em Administracao)."""
     from app.models.user import User
 
-    return AppSettings(id=1, allow_registration=db.query(User.id).first() is not None)
+    if db.query(User.id).first() is not None:
+        return AppSettings(id=1, allow_registration=True)
+    return AppSettings(id=1, allow_registration=DEFAULT_ALLOW_REGISTRATION)  # sem contas: instalacao nova, fechado

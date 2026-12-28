@@ -95,3 +95,23 @@ def test_instalacao_antiga_com_contas_e_sem_linha_de_configuracao_nasce_aberta(c
 def test_instalacao_antiga_sem_linha_tambem_abre_pelo_proprio_registro(client, db_session, make_user):
     make_user("antigo@teste.com")
     assert _registrar(client, "novo@teste.com").status_code == 201
+
+
+def _criadores():
+    from app.core import ai_options
+    from app.routers import email_settings, email_templates
+
+    return [ai_options.get_settings_row, email_settings._get_or_create_settings, email_templates._settings_row]
+
+
+@pytest.mark.parametrize("indice", [0, 1, 2])
+def test_instalacao_antiga_continua_aberta_se_e_a_rota_de_ia_ou_email_que_cria_a_linha(db_session, make_user, indice):
+    # Estas rotas criam a linha de configuracoes antes de alguem abrir /settings/: ela tem que nascer aberta.
+    make_user("antigo@teste.com")
+    assert db_session.query(AppSettings).count() == 0
+    assert _criadores()[indice](db_session).allow_registration is True
+
+
+@pytest.mark.parametrize("indice", [0, 1, 2])
+def test_instalacao_nova_a_linha_criada_por_ia_ou_email_nasce_fechada(db_session, indice):
+    assert _criadores()[indice](db_session).allow_registration is False

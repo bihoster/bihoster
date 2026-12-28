@@ -5,7 +5,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 
 DEFAULT_RETENTION_DAYS = 30
 MIN_RETENTION_DAYS = 1
@@ -18,7 +18,7 @@ MAX_MONTHLY_BUDGET_USD = 1_000_000.0
 def get_settings_row(db: Session) -> AppSettings:
     row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not row:
-        row = AppSettings(id=1)
+        row = new_app_settings(db)
         db.add(row)
         db.commit()
         db.refresh(row)

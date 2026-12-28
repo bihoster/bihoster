@@ -8,7 +8,7 @@ from app.core.database import get_db
 from app.core.email_sender import EmailError, allowed_domains, disallowed_recipients, load_smtp_config, send_email
 from app.core.rate_limit import limiter
 from app.core.access_deps import require_global_permission
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.routers.settings import _delete_upload_if_exists, _save_upload
@@ -24,7 +24,7 @@ _TEXT_FIELDS = ("smtp_host", "smtp_username", "smtp_from_name")
 def _get_or_create_settings(db: Session) -> AppSettings:
     row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not row:
-        row = AppSettings(id=1)
+        row = new_app_settings(db)
         db.add(row)
         db.commit()
         db.refresh(row)
