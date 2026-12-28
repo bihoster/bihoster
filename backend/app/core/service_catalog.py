@@ -27,7 +27,7 @@ CATALOG: dict[str, CatalogItem] = {
     item.slug: item
     for item in (
         CatalogItem("taskhoster", "task", "Quadros de tarefas com registro de quem fez o que e quando.", "view_kanban",
-                    "ghcr.io/bihoster/taskhoster:0.3.0", "http://taskhoster:8000"),
+                    "ghcr.io/bihoster/taskhoster:0.3.1", "http://taskhoster:8000"),
     )
 }
 

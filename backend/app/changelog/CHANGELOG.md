@@ -12,6 +12,11 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.2 - 2026-12-28 - Os serviços passam a listar uns aos outros
+
+- **Menu de módulos dentro do serviço:** o portão passa a enviar, junto da identidade assinada, a lista dos outros serviços que a pessoa pode abrir. O task mostra essa lista no quadrado do topo.
+- **task 0.3.1:** o botão **Instalar** passa a usar essa versão, com o topo igual ao do BIHoster. Quem já instalou clica em **Instalar de novo** depois de atualizar; os quadros e cartões ficam guardados.
+
 ## 1.65.1 - 2026-12-28 - O taskhoster agora se chama task
 
 - **Nome e logo novos:** em Administração > Serviços o item aparece como **task**, e o botão **Instalar** passa a usar a versão 0.3.0 dele.
