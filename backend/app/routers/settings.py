@@ -29,8 +29,10 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # SVG de proposito fora da lista -- pode conter <script>/on* embutido e e servido como arquivo
 # estatico da propria origem do app (/static/uploads/...), o que da XSS se alguem abrir o
 # arquivo direto ou algum componente carregar via <object>/<embed> sem sandbox.
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/x-icon", "image/vnd.microsoft.icon"}
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".ico"}
+ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"}
+EXTRA_IMAGE_TYPES = {"image/gif", "image/webp"}
+EXTRA_IMAGE_EXTENSIONS = {".gif", ".webp"}
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"}
 MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5MB
 
 
@@ -40,6 +42,10 @@ def _extension_from_magic_bytes(contents: bytes) -> str | None:
         return ".png"
     if contents.startswith(b"\xff\xd8\xff"):
         return ".jpg"
+    if contents.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if contents[:4] == b"RIFF" and contents[8:12] == b"WEBP":
+        return ".webp"
     if contents.startswith(b"\x00\x00\x01\x00"):
         return ".ico"
     return None
@@ -250,17 +256,18 @@ def reset_cache(_: User = Depends(require_global_permission("sistema.cache"))):
     return cache_warmup.get_stats()
 
 
-def _save_upload(file: UploadFile) -> str:
+def _save_upload(file: UploadFile, extra_formats: bool = True) -> str:
     """Sincrona de proposito -- os endpoints que chamam essa funcao sao `def` (nao `async def`),
     entao o FastAPI roda tudo (leitura do arquivo, escrita em disco, commits) numa threadpool
     em vez de bloquear o event loop, diferente de uma versao async com I/O sincrono dentro."""
-    if file.content_type not in ALLOWED_IMAGE_TYPES:
+    # extra_formats=False (logo dos e-mails): so PNG, JPEG e ICO, pois GIF/WebP nao aparecem bem em todo cliente de e-mail
+    if file.content_type not in ALLOWED_IMAGE_TYPES or (not extra_formats and file.content_type in EXTRA_IMAGE_TYPES):
         raise HTTPException(status_code=400, detail="Formato de imagem nao suportado")
 
     # O Content-Type e o nome do arquivo vem do cliente e podem mentir. Quem decide e o conteudo (os primeiros bytes), e o
     # nome so pode ter uma extensao de imagem da lista fechada -- .html/.svg/.htm nunca vao para o disco, nem com PNG dentro.
     name_extension = Path(file.filename or "").suffix.lower()
-    if name_extension and name_extension not in ALLOWED_IMAGE_EXTENSIONS:
+    if name_extension and (name_extension not in ALLOWED_IMAGE_EXTENSIONS or (not extra_formats and name_extension in EXTRA_IMAGE_EXTENSIONS)):
         raise HTTPException(status_code=400, detail="Formato de imagem nao suportado")
 
     # Le 1 byte a mais do limite em vez do arquivo inteiro -- um upload de varios GB nao aloca
@@ -269,8 +276,8 @@ def _save_upload(file: UploadFile) -> str:
     if len(contents) > MAX_UPLOAD_SIZE_BYTES:
         raise HTTPException(status_code=413, detail="Imagem maior que o limite de 5MB")
     extension = _extension_from_magic_bytes(contents)
-    if extension is None:
-        raise HTTPException(status_code=400, detail="O arquivo nao e uma imagem PNG, JPEG ou ICO valida")
+    if extension is None or (not extra_formats and extension in EXTRA_IMAGE_EXTENSIONS):
+        raise HTTPException(status_code=400, detail="O arquivo nao e uma imagem PNG, JPG, GIF, WebP ou ICO valida")
 
     filename = f"{uuid.uuid4().hex}{extension}"
     destination = UPLOAD_DIR / filename

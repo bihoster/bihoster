@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.5 - 2026-12-28 - Arquivos enviados são servidos com proteção contra script
+
+- **Cabeçalhos de segurança em `/static`:** tudo que o portal serve em `/static` (logos, imagens de login, fundo do painel de TV, imagens do Modo TV) agora vai com `X-Content-Type-Options: nosniff` e uma política de conteúdo (CSP) que não permite nenhum script. Mesmo que um arquivo perigoso chegasse ao disco, o navegador não o executa.
+- **Mais formatos nas imagens de marca:** o upload de logo, favicon, imagem de login e fundo do painel de TV passa a aceitar também **GIF** e **WebP**, conferidos pelo conteúdo como já eram o PNG, o JPEG e o ICO. A logo dos e-mails segue só com PNG, JPEG e ICO (GIF e WebP não aparecem bem em todo programa de e-mail), mas também passa a ser conferida pelo conteúdo.
+- As imagens continuam aparecendo normalmente nas telas; só abrir o arquivo direto no navegador deixa de poder executar código.
+
 ## 1.65.4 - 2026-12-28 - Imagens de marca são conferidas pelo conteúdo, não só pelo nome
 
 - **O problema:** ao enviar logo, favicon, imagem de login ou fundo do Modo TV, o BIHoster só olhava o tipo que o navegador declarava e guardava o arquivo com a extensão do nome enviado. Um arquivo `.html` ou `.svg` com o tipo declarado como imagem era gravado e servido pelo próprio endereço do portal, o que abre caminho para script malicioso (XSS).
