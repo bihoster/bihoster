@@ -880,3 +880,36 @@ def test_identidade_leva_os_outros_servicos_que_a_pessoa_abre(db_session, monkey
     body = gateway.signed_identity(db_session, user, atual).split(".")[0]
     apps = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["apps"]
     assert apps == [{"name": "n8n", "url": f"https://n8n.{gateway.base_domain()}", "icon": "hub", "tab": True}]
+
+
+def test_identidade_leva_a_foto_guardada_no_portal(db_session, monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setattr(gateway.settings, "gateway_portal_url", "https://bi.example.com/")
+    user = User(name="Ana", email="ana@example.com", hashed_password="x", picture_url="/static/uploads/avatar-1.jpg")
+    db_session.add(user)
+    db_session.commit()
+    service = Service(name="task", slug="taskhoster", upstream_url="http://taskhoster:8000")
+
+    def picture():
+        body = gateway.signed_identity(db_session, user, service).split(".")[0]
+        return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["picture"]
+
+    assert picture() == "https://bi.example.com/static/uploads/avatar-1.jpg"
+    user.picture_url = None
+    assert picture() is None
+
+
+def test_identidade_leva_o_resumo_da_conta(db_session):
+    import base64
+    import json
+
+    user = User(name="Ana", email="ana@exemplo.com.br", hashed_password="x", registered_via="google", google_hd="exemplo.com.br")
+    db_session.add(user)
+    db_session.commit()
+    service = Service(name="task", slug="taskhoster", upstream_url="http://taskhoster:8000")
+    body = gateway.signed_identity(db_session, user, service).split(".")[0]
+    account = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["account"]
+    assert (account["google"], account["google_domain"], account["google_workspace"]) == (True, "exemplo.com.br", True)
+    assert account["member_since"] and account["last_login"] is None and account["groups"] == []

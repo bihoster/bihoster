@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from sqlalchemy import event, update
+from sqlalchemy import event, func, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from app.core.workspace_deps import is_platform_admin
 from app.models.access_extension import AccessExtensionRequest
 from app.models.access_grant import AccessGrant
 from app.models.access_schedule import AccessScheduleRange
+from app.models.audit_log import AuditLog
 from app.models.gateway import GatewayCode, GatewaySession
 from app.models.service import Service, ServiceGrant
 from app.models.user import User
@@ -110,11 +111,37 @@ def _other_apps(db: Session, user: User, current: Service) -> list[dict]:
              "tab": item.open_in_new_tab is not False} for item in others[:MAX_IDENTITY_APPS]]
 
 
+def _picture_of(user: User) -> str | None:
+    """Endereco completo da foto guardada no portal, que o servico abre no navegador."""
+    portal = settings.gateway_portal_url.strip().rstrip("/")
+    path = user.picture_url or ""
+    return f"{portal}{path}" if portal and path.startswith("/static/") else None
+
+
+def _iso(value: datetime | None) -> str | None:
+    return _aware(value).isoformat() if value else None
+
+
+def _account_of(db: Session, user: User) -> dict:
+    """O mesmo resumo que a pessoa ve em Minha conta no portal, para o servico montar a tela igual."""
+    google = user.registered_via == "google" or user.google_linked_at is not None
+    groups = (db.query(Group.name).join(GroupMember, GroupMember.group_id == Group.id)
+              .filter(GroupMember.user_id == user.id).order_by(Group.is_default.desc(), Group.name).limit(MAX_IDENTITY_APPS))
+    last_login = db.query(func.max(AuditLog.created_at)).filter(AuditLog.user_id == user.id, AuditLog.action == "login").scalar()
+    return {"google": google, "member_since": _iso(user.created_at), "last_login": _iso(last_login),
+            "groups": [name for (name,) in groups],
+            "google_domain": (user.google_hd or user.email.rsplit("@", 1)[-1]) if google else None,
+            "google_workspace": bool(user.google_hd) if google else False,
+            "locale": user.google_locale if google else None}
+
+
 def signed_identity(db: Session, user: User, service: Service) -> str:
     """Valor do X-BH-Identity. Os servicos dividem uma rede e um deles poderia chamar outro direto com um X-BH-User-Email
     inventado; a assinatura, com a chave de cada servico, deixa quem recebe conferir que veio do portao."""
     data = {"email": user.email, "name": user.name, "admin": is_platform_admin(db, user.id),
-            "exp": int(time.time()) + IDENTITY_SECONDS, "apps": _other_apps(db, user, service)}
+            "exp": int(time.time()) + IDENTITY_SECONDS, "apps": _other_apps(db, user, service),
+            "picture": _picture_of(user),
+            "account": _account_of(db, user)}
     body = _b64(json.dumps(data, separators=(",", ":")).encode("utf-8"))
     signature = hmac.new(identity_key(service.slug).encode(), body.encode(), hashlib.sha256).digest()
     return f"{body}.{_b64(signature)}"
