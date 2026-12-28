@@ -12,7 +12,7 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
-## 1.65.6 - 2026-12-28 - Cadastro pede o código de instalação
+## 1.65.7 - 2026-12-28 - Cadastro pede o código de instalação
 
 - **O que mudou:** quando a instalação tem `SETUP_TOKEN` no `.env` e ainda não existe nenhuma conta, a tela de cadastro mostra o campo **Código de instalação**, e a primeira conta só é criada com o código certo.
 - **Para quem usa:** sem `SETUP_TOKEN`, ou depois da primeira conta, a tela de cadastro continua igual.
