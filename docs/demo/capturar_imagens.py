@@ -703,6 +703,7 @@ SHOTS = [
     ("servicos-permissoes", "1.63.0", (1280, 860), shot_services_permissions),
     ("atualizacoes-aviso-automatica", "1.63.1", (1280, 620), shot_updates_auto_warning),
     ("servicos-instalar", "1.65.0", (1280, 900), shot_services_install),
+    ("servicos-instalar-task", "1.65.1", (1280, 900), shot_services_install),
 ]
 
 

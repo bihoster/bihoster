@@ -12,6 +12,13 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.1 - 2026-12-28 - O taskhoster agora se chama task
+
+- **Nome e logo novos:** em Administração > Serviços o item aparece como **task**, e o botão **Instalar** passa a usar a versão 0.3.0 dele.
+- **Quem já instalou:** depois de atualizar o BIHoster, clique em **Instalar de novo** para trocar a versão. Os quadros e cartões ficam guardados. O endereço e o nome já cadastrado do serviço não mudam sozinhos.
+
+![Lista de serviços disponíveis para instalar, com o task (dados fictícios)](img/servicos-instalar-task.jpg)
+
 ## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
 
 - **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.
