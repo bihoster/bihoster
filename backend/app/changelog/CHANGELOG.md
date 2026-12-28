@@ -16,7 +16,7 @@ Toda tag nova precisa de uma seção aqui antes de ser criada.
 
 - **Cabeçalhos de segurança em `/static`:** tudo que o portal serve em `/static` (logos, imagens de login, fundo do painel de TV, imagens do Modo TV) agora vai com `X-Content-Type-Options: nosniff` e uma política de conteúdo (CSP) que não permite nenhum script. Mesmo que um arquivo perigoso chegasse ao disco, o navegador não o executa.
 - **Mais formatos nas imagens de marca:** o upload de logo, favicon, imagem de login e fundo do painel de TV passa a aceitar também **GIF** e **WebP**, conferidos pelo conteúdo como já eram o PNG, o JPEG e o ICO. A logo dos e-mails segue só com PNG, JPEG e ICO (GIF e WebP não aparecem bem em todo programa de e-mail), mas também passa a ser conferida pelo conteúdo.
-- **Também no nginx do frontend:** o `location /static/` repete esses cabeçalhos (e os de `X-Frame-Options` e `Referrer-Policy`, que o nginx perdia nesse trecho). Quem usa o `docker-compose.yml` padrão precisa atualizar a imagem do frontend também.
+- **Também no nginx do frontend:** os `location /static/` e `/assets/` repetem esses cabeçalhos (e os de `X-Frame-Options` e `Referrer-Policy`, que o nginx perdia nesses trechos). Quem usa o `docker-compose.yml` padrão precisa atualizar a imagem do frontend também.
 - As imagens continuam aparecendo normalmente nas telas; só abrir o arquivo direto no navegador deixa de poder executar código.
 
 ## 1.65.4 - 2026-12-28 - Imagens de marca são conferidas pelo conteúdo, não só pelo nome
