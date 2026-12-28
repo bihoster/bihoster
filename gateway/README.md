@@ -34,8 +34,8 @@ portao precisa recriar o Caddy (`docker compose up -d`), porque `rotas.caddy` pa
 Em Administracao > Servicos, a lista "Disponiveis para instalar" sobe os servicos conhecidos (hoje, o taskhoster). Com a
 atualizacao automatica ligada (acesso ao socket do Docker) aparece o botao **Instalar**; sem ela, o comando para copiar e
 rodar no servidor. So o administrador da plataforma ve a lista, e a imagem vem de uma lista fixa no codigo. O comando leva
-a chave do servico. O registro de DNS do subdominio continua manual. Se a imagem for privada, rode antes `docker login`
-no servidor e use o comando: o botao nao tem as credenciais.
+a chave do servico. O registro de DNS do subdominio continua manual. Se a imagem for privada, rode `docker login`
+e `docker pull` da imagem no servidor antes: o botao nao tem as credenciais, mas usa a imagem ja baixada.
 
 ## Subir (producao)
 
