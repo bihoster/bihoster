@@ -17,7 +17,7 @@ from app.core.database import get_db
 from app.core.email_sender import EmailError, disallowed_recipients, load_smtp_config, send_email
 from app.core.rate_limit import limiter
 from app.models.email_template import EmailTemplate
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 from app.models.user import User
 
 router = APIRouter(prefix="/settings/email/templates", tags=["email-templates"])
@@ -72,7 +72,7 @@ class TestIn(TemplateIn):
 def _settings_row(db: Session) -> AppSettings:
     row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not row:
-        row = AppSettings(id=1)
+        row = new_app_settings(db)
         db.add(row)
         db.commit()
         db.refresh(row)

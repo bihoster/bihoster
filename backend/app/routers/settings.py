@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_action
+from app.core.config import settings as app_settings
 from app.core.database import get_db
 from app.core.access_deps import require_any_global_permission, require_global_permission
 from app.core.access_engine import effective_access
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 from app.models.user import User
 from app.models.workspace import Group, GroupMember, Workspace
 from app.schemas.settings import SettingsOut, SettingsUpdate
@@ -35,7 +36,7 @@ MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5MB
 def _get_or_create_settings(db: Session) -> AppSettings:
     settings_row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not settings_row:
-        settings_row = AppSettings(id=1)
+        settings_row = new_app_settings(db)
         db.add(settings_row)
         db.commit()
         db.refresh(settings_row)
@@ -157,7 +158,11 @@ def _check_fields_allowed(db: Session, user: User, fields) -> None:
 @router.get("/", response_model=SettingsOut)
 def get_settings(db: Session = Depends(get_db)):
     """Publico -- a marca (logo/nome) precisa aparecer ate na tela de login, antes de qualquer auth."""
-    return _to_out(_get_or_create_settings(db))
+    out = _to_out(_get_or_create_settings(db))
+    if db.query(User.id).first() is None:
+        # Instalacao nova: a primeira conta sempre pode se cadastrar, entao a tela de cadastro tem que aparecer
+        out = out.model_copy(update={"allow_registration": True, "setup_token_required": bool(app_settings.setup_token)})
+    return out
 
 
 @router.put("/", response_model=SettingsOut)

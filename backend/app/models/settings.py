@@ -52,7 +52,9 @@ class AppSettings(Base):
     # existentes chegam com NULL; _to_out usa bool() para normalizar antes de devolver ao cliente
     single_collection_redirect = Column(Boolean, default=False, nullable=True)
 
-    allow_registration = Column(Boolean, default=True, nullable=False)
+    # Fechado por padrao: so quem ja e administrador cria contas. A primeira conta (a do administrador) sempre pode ser criada,
+    # mesmo fechado (ver routers/auth.py). Instalacoes que ja tem a linha gravada mantem o valor que tinham.
+    allow_registration = Column(Boolean, default=False, nullable=False)
     google_oauth_enabled = Column(Boolean, default=False, nullable=False)
     google_client_id = Column(String, nullable=True)
     google_client_secret = Column(EncryptedString, nullable=True)  # cifrado em repouso, nunca exposto pela API publica
@@ -97,3 +99,18 @@ class AppSettings(Base):
     ai_retention_days = Column(Integer, nullable=True)  # por quanto tempo o historico fica guardado; padrao 30
     ai_daily_question_limit = Column(Integer, nullable=True)  # perguntas por pessoa por dia; padrao 50, 0 = sem limite
     ai_openrouter_monthly_budget = Column(Float, nullable=True)  # dolares por mes so do OpenRouter; nulo ou 0 = sem orcamento
+
+
+# Padrao de uma instalacao nova (o mesmo da coluna). Os testes trocam este valor, ver tests/conftest.py.
+DEFAULT_ALLOW_REGISTRATION = False
+
+
+def new_app_settings(db) -> "AppSettings":
+    """A linha de configuracoes criada na primeira vez que alguem a le. Banco SEM contas = instalacao nova: cadastro fechado
+    (padrao). Banco COM contas e sem linha = instalacao antiga que nunca abriu as configuracoes: la o cadastro sempre foi livre,
+    entao a linha nasce aberta para nao fechar a instalacao no meio do uso (o administrador fecha em Administracao)."""
+    from app.models.user import User
+
+    if db.query(User.id).first() is not None:
+        return AppSettings(id=1, allow_registration=True)
+    return AppSettings(id=1, allow_registration=DEFAULT_ALLOW_REGISTRATION)  # sem contas: instalacao nova, fechado

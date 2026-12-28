@@ -12,6 +12,14 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.3 - 2026-12-28 - O cadastro de novas contas agora nasce fechado
+
+- **O problema:** numa instalação nova, qualquer pessoa que alcançasse a tela de login podia criar uma conta sozinha, porque o autocadastro vinha ligado de fábrica.
+- **Agora:** o cadastro vem **desligado** de fábrica. A **primeira conta**, que vira a administradora, continua sendo criada normalmente pela tela de cadastro. Depois dela, só entra quem for convidado ou criado por um administrador; para abrir o cadastro de volta, ligue **Administração → Autenticação → Cadastro**.
+- **Instalações que já existem não mudam:** quem já tinha o cadastro ligado ou desligado continua exatamente como estava. Se o seu está ligado sem você ter escolhido, confira em Administração → Autenticação.
+- **Instalação antiga que nunca abriu as configurações** (tem contas, mas ainda não existe a linha de configurações no banco) continua com o cadastro **aberto**, como sempre foi, para não fechar no meio do uso; o administrador fecha em Administração → Autenticação.
+- **Proteção da primeira conta (opcional):** defina `SETUP_TOKEN` no `.env` com um código só seu. Enquanto não existir nenhuma conta, o cadastro só funciona com esse código (campo `setup_token` da API). Evita que alguém chegue antes de você numa instalação nova já aberta na internet. Depois da primeira conta, ele não tem mais efeito. Sem `SETUP_TOKEN`, nada muda.
+
 ## 1.65.2 - 2026-12-28 - O limite de tentativas do login passa a valer por pessoa, não para todo mundo junto
 
 - **O problema:** atrás do nginx do próprio BIHoster, todo pedido chegava ao backend com o mesmo IP (o do nginx). O limite de 10 tentativas por minuto do login (e os outros limites por minuto) virava **um balde só para todas as pessoas**: bastava uma pessoa ou um script errar a senha 10 vezes para travar o login de todos.
