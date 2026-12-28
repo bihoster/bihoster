@@ -1,5 +1,5 @@
 """Histórico de versões que acompanha o sistema: leitura do arquivo, o arquivo de verdade bem formado, as imagens e a
-consulta da versão mais nova pelas tags do GitHub (e não pelas Releases, que ficaram para trás)."""
+consulta da versão mais nova no GitHub: a maior tag que já tem Release publicada."""
 
 import re
 from unittest.mock import MagicMock, patch
@@ -180,25 +180,35 @@ class TestVersaoMaisNova:
 
     def test_ignora_tag_que_nao_e_versao(self):
         tags = ["v2.0.0-beta", "latest", "v1.4.0", "teste"]
+        release = {"tag_name": "v1.4.0", "name": "v1.4.0", "body": "", "published_at": None}
 
-        with patch.object(system_update.httpx, "get", side_effect=self._github(tags, release_status=404)):
+        with patch.object(system_update.httpx, "get", side_effect=self._github(tags, release)):
             latest = system_update.fetch_latest_release()
 
         assert latest.version == "1.4.0"
 
-    def test_tag_sem_release_usa_as_notas_do_historico(self):
+    def test_tag_sem_release_e_pulada_e_vale_a_publicada_anterior(self):
+        release = {"tag_name": "v1.4.0", "name": "Publicada", "body": "notas", "published_at": None}
+        respostas = [_resposta([{"name": "v1.5.0"}, {"name": "v1.4.0"}]), _resposta({}, status=404), _resposta(release)]
+
+        with patch.object(system_update.httpx, "get", side_effect=respostas) as mocked:
+            latest = system_update.fetch_latest_release()
+
+        assert (latest.version, latest.name, latest.changelog) == ("1.4.0", "Publicada", "notas")
+        assert mocked.call_args_list[-1].args[0].endswith("/releases/tags/v1.4.0")
+
+    def test_nenhuma_tag_publicada_nao_oferece_atualizacao(self):
         with patch.object(system_update.httpx, "get", side_effect=self._github(["v1.0.0"], release_status=404)):
-            latest = system_update.fetch_latest_release()
+            assert system_update.fetch_latest_release() is None
 
-        assert latest.version == "1.0.0"
-        assert latest.name == changelog.entry_for("1.0.0").title
-        assert latest.changelog
+    def test_desiste_depois_de_muitas_tags_sem_release(self):
+        tags = [f"v1.{n}.0" for n in range(20)]
 
-    def test_tag_sem_release_e_fora_do_historico_so_tem_o_numero(self):
-        with patch.object(system_update.httpx, "get", side_effect=self._github(["v99.0.0"], release_status=404)):
-            latest = system_update.fetch_latest_release()
+        with patch.object(system_update.httpx, "get", side_effect=self._github(tags, release_status=404)) as mocked:
+            assert system_update.fetch_latest_release() is None
 
-        assert (latest.version, latest.name, latest.changelog) == ("99.0.0", "v99.0.0", "")
+        # Um pedido para as tags e um para cada Release conferida
+        assert mocked.call_count == 1 + system_update._MAX_UNPUBLISHED + 1
 
     def test_sem_nenhuma_tag_de_versao_nao_ha_atualizacao(self):
         with patch.object(system_update.httpx, "get", side_effect=self._github(["latest"])):
