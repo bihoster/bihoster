@@ -43,6 +43,7 @@ from app.models.access_schedule import AccessScheduleRange
 from app.models.audit_log import AuditLog
 from app.models.gateway import GatewayCode, GatewaySession
 from app.models.service import Service, ServiceGrant
+from app.models.settings import AppSettings
 from app.models.user import User
 from app.models.workspace import Group, GroupMember
 
@@ -111,11 +112,20 @@ def _other_apps(db: Session, user: User, current: Service) -> list[dict]:
              "tab": item.open_in_new_tab is not False} for item in others[:MAX_IDENTITY_APPS]]
 
 
-def _picture_of(user: User) -> str | None:
-    """Endereco completo da foto guardada no portal, que o servico abre no navegador."""
+def _portal_file(path: str | None) -> str | None:
+    """Endereco completo de um arquivo publico do portal (foto, logo), que o servico abre no navegador."""
     portal = settings.gateway_portal_url.strip().rstrip("/")
-    path = user.picture_url or ""
+    path = path or ""
     return f"{portal}{path}" if portal and path.startswith("/static/") else None
+
+
+def _brand_of(db: Session) -> dict | None:
+    """Marca do portal, para o servico parecer parte dele."""
+    row = db.query(AppSettings).filter(AppSettings.id == 1).first()
+    if row is None:
+        return None
+    return {"name": row.company_name, "primary": row.primary_color, "secondary": row.secondary_color,
+            "timezone": row.timezone, "logo": _portal_file(row.logo_url), "favicon": _portal_file(row.favicon_url)}
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -140,7 +150,8 @@ def signed_identity(db: Session, user: User, service: Service) -> str:
     inventado; a assinatura, com a chave de cada servico, deixa quem recebe conferir que veio do portao."""
     data = {"email": user.email, "name": user.name, "admin": is_platform_admin(db, user.id),
             "exp": int(time.time()) + IDENTITY_SECONDS, "apps": _other_apps(db, user, service),
-            "picture": _picture_of(user),
+            "picture": _portal_file(user.picture_url),
+            "brand": _brand_of(db),
             "account": _account_of(db, user)}
     body = _b64(json.dumps(data, separators=(",", ":")).encode("utf-8"))
     signature = hmac.new(identity_key(service.slug).encode(), body.encode(), hashlib.sha256).digest()

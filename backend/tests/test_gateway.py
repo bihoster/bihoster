@@ -913,3 +913,13 @@ def test_identidade_leva_o_resumo_da_conta(db_session):
     account = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["account"]
     assert (account["google"], account["google_domain"], account["google_workspace"]) == (True, "exemplo.com.br", True)
     assert account["member_since"] and account["last_login"] is None and account["groups"] == []
+
+
+def test_identidade_leva_a_marca_do_portal(db_session, monkeypatch):
+    from app.models.settings import AppSettings
+
+    monkeypatch.setattr(gateway.settings, "gateway_portal_url", "https://bi.example.com")
+    db_session.add(AppSettings(id=1, company_name="Minha Empresa", logo_url="/static/uploads/logo.png"))
+    db_session.commit()
+    brand = gateway._brand_of(db_session)
+    assert (brand["name"], brand["logo"], brand["favicon"]) == ("Minha Empresa", "https://bi.example.com/static/uploads/logo.png", None)
