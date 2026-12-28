@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.1 - 2026-12-28 - Dependências do frontend atualizadas
+
+- **O que mudou:** o frontend usa agora `axios` 1.23, `react-router-dom` 7.18.8 e `parse5` 8.1.1 (usado só nos testes, via `jsdom`), que corrigem falhas apontadas na auditoria de dependências.
+- **Para quem usa:** nada muda na tela nem no uso. Só atualizar a imagem do frontend.
+- Mudança só de dependências (patch/minor), sem alteração de código do sistema.
+
 ## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
 
 - **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.
