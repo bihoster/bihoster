@@ -16,7 +16,6 @@ Toda tag nova precisa de uma seção aqui antes de ser criada.
 
 - **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.
 - **Sem segunda senha:** o portão passa a enviar ao serviço a identidade da pessoa, assinada com uma chave própria de cada serviço. O taskhoster confere essa assinatura e cria a conta na primeira visita.
-- **Imagem do taskhoster:** ela ainda é privada. Antes de instalar, rode `docker login ghcr.io` e `docker pull ghcr.io/bihoster/taskhoster:0.2.0` no servidor.
 - **Quem usa o roteador** precisa, depois de atualizar, baixar os arquivos novos na pasta da instalação (`git pull`, porque o `gateway/rotas.caddy` mudou) e recriar o Caddy: `docker compose up -d --force-recreate caddy`. Sem isso o cabeçalho novo não chega ao serviço. Sem o roteador, nada muda.
 
 ![Aba Serviços com a lista de serviços disponíveis para instalar (dados fictícios)](img/servicos-instalar.jpg)
