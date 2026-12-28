@@ -25,7 +25,7 @@ from app.core.security import (
 from app.models.audit_log import AuditLog
 from app.models.invite import GroupInvite
 from app.models.password_reset import PasswordResetToken
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 from app.models.user import User
 from app.models.workspace import Group, GroupMember
 from app.schemas.user import (
@@ -46,7 +46,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 def _get_app_settings(db: Session) -> AppSettings:
     settings_row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not settings_row:
-        settings_row = AppSettings(id=1)
+        settings_row = new_app_settings(db)
         db.add(settings_row)
         db.commit()
         db.refresh(settings_row)

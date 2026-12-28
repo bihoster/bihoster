@@ -1,9 +1,13 @@
 """Cadastro fechado por padrao: so a primeira conta (a do administrador) nasce sem convite do sistema; depois, quem quiser
 abrir o cadastro liga em Administracao. SETUP_TOKEN, quando definido, protege a primeira conta."""
 
+import pytest
+
 from app.core.config import settings
 from app.models.settings import AppSettings
 from app.models.user import User
+
+pytestmark = pytest.mark.cadastro_padrao_real
 
 SENHA = "SenhaForte123"
 
@@ -78,3 +82,16 @@ def test_setup_token_nao_afeta_contas_seguintes_com_cadastro_aberto(client, db_s
     db_session.commit()
     assert _registrar(client, "outra@teste.com").status_code == 201
     assert client.get("/settings/").json()["setup_token_required"] is False
+
+
+def test_instalacao_antiga_com_contas_e_sem_linha_de_configuracao_nasce_aberta(client, db_session, make_user):
+    # Antes desta versao o cadastro era livre; uma instalacao que nunca abriu as configuracoes nao pode fechar sozinha.
+    make_user("antigo@teste.com")
+    assert db_session.query(AppSettings).count() == 0
+    assert client.get("/settings/").json()["allow_registration"] is True
+    assert _registrar(client, "novo@teste.com").status_code == 201
+
+
+def test_instalacao_antiga_sem_linha_tambem_abre_pelo_proprio_registro(client, db_session, make_user):
+    make_user("antigo@teste.com")
+    assert _registrar(client, "novo@teste.com").status_code == 201

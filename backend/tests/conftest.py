@@ -10,6 +10,26 @@ from app.models import access_extension, email_template, access_grant, access_sc
 from app.models import settings as settings_model  # noqa: F401
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "cadastro_padrao_real: usa o padrao de verdade do cadastro (fechado) em vez do aberto dos testes")
+
+
+@pytest.fixture(autouse=True)
+def _cadastro_aberto_nos_testes(request, monkeypatch):
+    """Em producao o cadastro nasce fechado (so a 1a conta). Quase todos os testes criam varias contas por /auth/register, entao
+    aqui a linha de configuracoes nova nasce ABERTA. Os testes do padrao de verdade usam @pytest.mark.cadastro_padrao_real."""
+    if request.node.get_closest_marker("cadastro_padrao_real"):
+        return
+    from app.models import settings as settings_model
+
+    monkeypatch.setattr(settings_model.AppSettings.__table__.c.allow_registration.default, "arg", True)
+    monkeypatch.setattr(settings_model, "new_app_settings", lambda db: settings_model.AppSettings(id=1, allow_registration=True))
+    from app.routers import auth as auth_router, settings as settings_router
+
+    monkeypatch.setattr(auth_router, "new_app_settings", settings_model.new_app_settings)
+    monkeypatch.setattr(settings_router, "new_app_settings", settings_model.new_app_settings)
+
+
 @pytest.fixture(autouse=True)
 def _sem_rede_para_provedores(monkeypatch):
     """Nenhum teste fala com a internet de verdade: o cliente HTTP dos provedores de IA recusa toda

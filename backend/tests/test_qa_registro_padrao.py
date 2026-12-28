@@ -4,7 +4,11 @@ Esperado depois da correcao: instalacao nova nasce com allow_registration=False;
 (banco sem usuarios) consegue se cadastrar e vira administradora; depois disso o cadastro livre fica fechado ate
 o admin ligar. Hoje o padrao e True: os testes de "padrao desligado" devem FALHAR."""
 
+import pytest
+
 from app.models.settings import AppSettings
+
+pytestmark = pytest.mark.cadastro_padrao_real
 
 SENHA = "SenhaForte123"
 

@@ -99,3 +99,12 @@ class AppSettings(Base):
     ai_retention_days = Column(Integer, nullable=True)  # por quanto tempo o historico fica guardado; padrao 30
     ai_daily_question_limit = Column(Integer, nullable=True)  # perguntas por pessoa por dia; padrao 50, 0 = sem limite
     ai_openrouter_monthly_budget = Column(Float, nullable=True)  # dolares por mes so do OpenRouter; nulo ou 0 = sem orcamento
+
+
+def new_app_settings(db) -> "AppSettings":
+    """A linha de configuracoes criada na primeira vez que alguem a le. Banco SEM contas = instalacao nova: cadastro fechado
+    (padrao). Banco COM contas e sem linha = instalacao antiga que nunca abriu as configuracoes: la o cadastro sempre foi livre,
+    entao a linha nasce aberta para nao fechar a instalacao no meio do uso (o administrador fecha em Administracao)."""
+    from app.models.user import User
+
+    return AppSettings(id=1, allow_registration=db.query(User.id).first() is not None)

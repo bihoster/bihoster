@@ -9,7 +9,7 @@ from app.core.config import settings as app_settings
 from app.core.database import get_db
 from app.core.access_deps import require_any_global_permission, require_global_permission
 from app.core.access_engine import effective_access
-from app.models.settings import AppSettings
+from app.models.settings import AppSettings, new_app_settings
 from app.models.user import User
 from app.models.workspace import Group, GroupMember, Workspace
 from app.schemas.settings import SettingsOut, SettingsUpdate
@@ -36,7 +36,7 @@ MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5MB
 def _get_or_create_settings(db: Session) -> AppSettings:
     settings_row = db.query(AppSettings).filter(AppSettings.id == 1).first()
     if not settings_row:
-        settings_row = AppSettings(id=1)
+        settings_row = new_app_settings(db)
         db.add(settings_row)
         db.commit()
         db.refresh(settings_row)
