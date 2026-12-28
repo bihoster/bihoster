@@ -18,6 +18,7 @@ Toda tag nova precisa de uma seção aqui antes de ser criada.
 - **A correção:** com `TRUST_PROXY_HEADERS=true` no `.env`, o backend passa a usar o IP real de quem chamou, que o nginx grava no `X-Forwarded-For`, e cada IP tem o seu limite. Só vale a entrada que o seu proxy acrescentou no fim da lista, então escrever um `X-Forwarded-For` falso no pedido não ajuda a fugir do limite.
 - **Com `TRUST_PROXY_HEADERS=false` (o padrão) nada muda**: o cabeçalho é ignorado e o limite segue por IP da conexão. Para o limite funcionar por pessoa atrás do nginx do compose, ligue `TRUST_PROXY_HEADERS=true`. Isso é seguro quando a porta 8000 do backend não está exposta na internet (no compose padrão ela não está). **Nunca ligue** com o backend aberto direto na internet.
 - **Mais de um proxy na frente** (por exemplo Caddy ou Cloudflare antes do nginx): defina `TRUSTED_PROXY_HOPS` com o número **exato** de proxies, como `2`. O padrão é `1`. Um número maior que o real faz o limite usar uma entrada forjável do cabeçalho.
+- **Atenção com Caddy, Cloudflare ou outro proxy na frente do nginx:** com `TRUSTED_PROXY_HOPS=1` (padrão), o IP que vale é o do proxy da frente, e todas as pessoas que passam por ele dividem um único limite. Nesse caso defina `TRUSTED_PROXY_HOPS=2`.
 - **Não muda:** o bloqueio temporário da conta depois de várias senhas erradas segue igual e vale por conta, de qualquer IP.
 
 ## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
