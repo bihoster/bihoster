@@ -841,3 +841,26 @@ class TestNginxDoFrontend:
         assert conf.index("location ~ ^/api/gateway/") < conf.index("location /api/ {")
         # e as rotas que a pessoa usa (authorize e sessions/revoke) nao foram bloqueadas
         assert "authorize" not in bloco.group(0) and "revoke" not in bloco.group(0)
+
+
+def test_identidade_assinada_por_servico(db_session):
+    import base64
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    user = User(name="Ana", email="ana@example.com", hashed_password="x")
+    db_session.add(user)
+    db_session.commit()
+    service = Service(name="taskhoster", slug="taskhoster", upstream_url="http://taskhoster:8000")
+    body, signature = gateway.signed_identity(db_session, user, service).split(".")
+    decode = lambda text: base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    data = json.loads(decode(body))
+    assert (data["email"], data["name"], data["admin"]) == ("ana@example.com", "Ana", False)
+    assert 0 < data["exp"] - time.time() <= 60
+    key = gateway.identity_key("taskhoster")
+    assert decode(signature) == hmac.new(key.encode(), body.encode(), hashlib.sha256).digest()
+    # a chave de um servico nao serve para outro, e nao e o segredo do roteador
+    assert key != gateway.identity_key("n8n") and SEGREDO not in key
+

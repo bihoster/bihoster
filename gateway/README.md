@@ -15,6 +15,20 @@ Caddy faz o resto. Funciona com qualquer provedor de DNS: so precisa de um regis
 
 O Caddy so repassa o que o backend liberou. Qualquer erro, falta de resposta ou endereco estranho resulta em recusa.
 
+## Como o servico confere quem chegou
+
+Os servicos dividem a rede `bihoster-services`, entao um deles poderia chamar outro direto com um `X-BH-User-Email`
+inventado. Servico que usa a identidade para dar acesso deve conferir o `X-BH-Identity`: `<dados>.<assinatura>`, em
+base64url sem `=`. Os dados sao um JSON (`email`, `name`, `admin` para administrador da plataforma e `exp`, validade de
+1 minuto) e a assinatura e o HMAC-SHA256 do primeiro trecho com a chave do servico:
+
+```
+docker compose exec backend python -m app.identity_key taskhoster
+```
+
+A chave e diferente para cada identificador de servico e muda junto com o `GATEWAY_SHARED_SECRET`. Quem atualiza o
+portao precisa recriar o Caddy (`docker compose up -d`), porque `rotas.caddy` passou a repassar o cabecalho novo.
+
 ## Subir (producao)
 
 1. DNS: dois registros A apontando para o servidor: `app` e `*.app` (ex.: `app.exemplo.com` e `*.app.exemplo.com`).

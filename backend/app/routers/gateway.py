@@ -123,6 +123,7 @@ def check(request: Request, db: Session = Depends(get_db)):
         if verdict.user is not None:
             headers["X-BH-User-Id"] = str(verdict.user.id)
             headers["X-BH-User-Email"] = _header_safe(verdict.user.email)
+            headers["X-BH-Identity"] = gateway.signed_identity(db, verdict.user, verdict.service)
         return Response(status_code=200, headers=headers)
 
     # Sem sessao valida: handshake. So navegacao (GET e HEAD) e redirecionada; o resto recebe 401.

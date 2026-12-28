@@ -14,8 +14,10 @@ Regras que nao podem ser relaxadas:
 - Caminho publico (webhook) e lido com rigor: qualquer coisa fora do comum (codificacao %, barra dupla, `..`) NAO e publico.
 - Nada daqui guarda cookie ou codigo em claro: so hashes."""
 
+import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
@@ -33,6 +35,7 @@ from app.core.access_schedule import evaluate_schedule
 from app.core.config import settings
 from app.core.security import password_fingerprint
 from app.core.service_upstream import SLUG_RE, PinnedUpstream, pin_upstream
+from app.core.workspace_deps import is_platform_admin
 from app.models.access_extension import AccessExtensionRequest
 from app.models.access_grant import AccessGrant
 from app.models.access_schedule import AccessScheduleRange
@@ -45,6 +48,8 @@ CALLBACK_PATH = "/__gw/callback"
 STATE_COOKIE_SECONDS = 600
 MAX_PUBLIC_PATHS = 10
 UPSTREAM_RECHECK_SECONDS = 60
+# Validade da identidade assinada: cada pedido leva uma nova
+IDENTITY_SECONDS = 60
 
 # Caracteres que um caminho publico pode ter, sem nenhuma codificacao. O que fugir disso nunca e tratado como publico.
 _PLAIN_PATH_RE = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@/-]*$")
@@ -81,6 +86,28 @@ def cookie_options(max_age: int) -> dict:
     """Atributos de todo cookie do portao: sem JavaScript, so HTTPS, so do proprio endereco, nao enviado em pedido de outro site
     (exceto navegacao por link, que o handshake precisa)."""
     return {"max_age": max_age, "path": "/", "httponly": True, "secure": settings.gateway_cookie_secure, "samesite": "lax"}
+
+
+# ---------------------------------------------------------------- identidade assinada
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def identity_key(slug: str) -> str:
+    """Chave que so este portao e o servico `slug` conhecem. Sai do segredo do roteador, sem expor o segredo."""
+    secret = settings.gateway_shared_secret.strip().encode("utf-8")
+    return _b64(hmac.new(secret, f"identity:{slug}".encode("utf-8"), hashlib.sha256).digest())
+
+
+def signed_identity(db: Session, user: User, service: Service) -> str:
+    """Valor do X-BH-Identity. Os servicos dividem uma rede e um deles poderia chamar outro direto com um X-BH-User-Email
+    inventado; a assinatura, com a chave de cada servico, deixa quem recebe conferir que veio do portao."""
+    data = {"email": user.email, "name": user.name, "admin": is_platform_admin(db, user.id),
+            "exp": int(time.time()) + IDENTITY_SECONDS}
+    body = _b64(json.dumps(data, separators=(",", ":")).encode("utf-8"))
+    signature = hmac.new(identity_key(service.slug).encode(), body.encode(), hashlib.sha256).digest()
+    return f"{body}.{_b64(signature)}"
 
 
 # ---------------------------------------------------------------- tempo, hash e valores
