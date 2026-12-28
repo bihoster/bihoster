@@ -22,6 +22,9 @@ def _sem_copia_real_do_banco(monkeypatch, tmp_path):
     pasta temporaria (a copia de verdade tem testes proprios em test_system_update_backup.py)."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data_isolada"))
     monkeypatch.setattr(system_update, "backup_database", lambda *args, **kwargs: None)
+    # apply_update chama _inspect_self, que, com HOSTNAME definido (todo container Docker e muita maquina de dev), roda um
+    # subprocess.Popen de verdade/mockado e muda a contagem de chamadas dos testes. Sem a variavel, ele nao faz nada.
+    monkeypatch.delenv("HOSTNAME", raising=False)
 
 
 def _release_payload(tag: str = "v1.2.0") -> dict:
