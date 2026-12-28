@@ -31,6 +31,8 @@ export interface AppSettings {
   no_access_message: string | null;
   no_access_button: string | null;
   allow_registration: boolean;
+  /** A instalacao pede o Codigo de instalacao (SETUP_TOKEN) para criar a primeira conta. Ausente em backends antigos. */
+  setup_token_required?: boolean;
   google_oauth_enabled: boolean;
   google_client_id: string | null;
   google_client_secret_configured: boolean;

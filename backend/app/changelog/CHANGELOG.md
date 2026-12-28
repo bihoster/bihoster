@@ -12,6 +12,11 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.7 - 2026-12-28 - Cadastro pede o código de instalação
+
+- **O que mudou:** quando a instalação tem `SETUP_TOKEN` no `.env` e ainda não existe nenhuma conta, a tela de cadastro mostra o campo **Código de instalação**, e a primeira conta só é criada com o código certo.
+- **Para quem usa:** sem `SETUP_TOKEN`, ou depois da primeira conta, a tela de cadastro continua igual.
+
 ## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
 
 - **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.

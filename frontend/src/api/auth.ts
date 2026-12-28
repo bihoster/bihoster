@@ -32,8 +32,11 @@ export async function refreshSession(): Promise<string> {
   return data.access_token as string;
 }
 
-export async function register(name: string, email: string, password: string): Promise<User> {
-  const { data } = await api.post("/auth/register", { name, email, password });
+/** setup_token: so vai no corpo quando preenchido (o backend so o exige na primeira conta, se SETUP_TOKEN estiver definido). */
+export async function register(name: string, email: string, password: string, setupToken?: string): Promise<User> {
+  const body: Record<string, string> = { name, email, password };
+  if (setupToken) body.setup_token = setupToken;
+  const { data } = await api.post("/auth/register", body);
   return data as User;
 }
 

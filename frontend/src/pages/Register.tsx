@@ -10,10 +10,12 @@ export default function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [setupToken, setSetupToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { settings } = useBranding();
   const navigate = useNavigate();
+  const setupTokenRequired = settings?.setup_token_required === true;
   const registrationDisabled = settings != null && !settings.allow_registration;
 
   async function handleSubmit(event: FormEvent) {
@@ -21,7 +23,7 @@ export default function Register() {
     setError(null);
     setLoading(true);
     try {
-      await register(name, email, password);
+      await register(name, email, password, setupTokenRequired ? setupToken.trim() : undefined);
       navigate("/login");
     } catch (err: any) {
       setError(extractErrorMessage(err) || "Não foi possível criar a conta.");
@@ -71,6 +73,21 @@ export default function Register() {
             required
           />
         </label>
+        {setupTokenRequired && (
+          <label className="field">
+            Código de instalação
+            <input
+              className="input"
+              type="password"
+              value={setupToken}
+              onChange={(e) => setSetupToken(e.target.value)}
+              placeholder="O código definido em SETUP_TOKEN no .env"
+              maxLength={200}
+              autoComplete="off"
+              required
+            />
+          </label>
+        )}
         {error && <p className="auth-error">{error}</p>}
         <button className="btn btn-primary btn-block" type="submit" disabled={loading}>
           {loading ? "Criando..." : "Criar conta"}
