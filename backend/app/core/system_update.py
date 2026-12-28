@@ -197,6 +197,8 @@ def is_newer(candidate: str, current: str) -> bool:
 _TAG_PATTERN = re.compile(r"v?(\d+\.\d+\.\d+)")
 # O GitHub devolve no maximo 100 tags por pagina; cinco paginas cobrem 500 versoes
 _MAX_TAG_PAGES = 5
+# Quantas tags sem Release sao puladas ate desistir (cada uma e um pedido a mais ao GitHub)
+_MAX_UNPUBLISHED = 5
 _GITHUB_HEADERS = {"Accept": "application/vnd.github+json"}
 
 
@@ -221,10 +223,9 @@ def fetch_latest_release(force: bool = False) -> Optional[ReleaseInfo]:
     return _cached("latest", _fetch_latest_release, force)
 
 
-def _latest_tag_version() -> Optional[str]:
-    """A maior versao entre as tags do repositorio. Olha as tags, e nao as Releases, porque nem toda tag ganha uma
-    Release (o projeto passou muitas versoes sem publicar nenhuma, e a ultima Release virou a mais velha da lista)."""
-    best: Optional[str] = None
+def _tag_versions() -> list[str]:
+    """As versoes marcadas no repositorio, da maior para a menor."""
+    found: list[str] = []
     for page in range(1, _MAX_TAG_PAGES + 1):
         response = httpx.get(
             f"{GITHUB_API_BASE}/tags",
@@ -236,43 +237,34 @@ def _latest_tag_version() -> Optional[str]:
         items = response.json()
         for item in items:
             match = _TAG_PATTERN.fullmatch(item.get("name", ""))
-            if match and (best is None or _parse_version(match.group(1)) > _parse_version(best)):
-                best = match.group(1)
+            if match:
+                found.append(match.group(1))
         if len(items) < 100:
             break
-    return best
+    return sorted(found, key=_parse_version, reverse=True)
 
 
 def _fetch_latest_release() -> Optional[ReleaseInfo]:
-    version = _latest_tag_version()
-    if version is None:
-        # Repo sem nenhuma tag de versao ainda.
-        return None
-
-    response = httpx.get(
-        f"{GITHUB_API_BASE}/releases/tags/v{version}",
-        headers=_GITHUB_HEADERS,
-        timeout=_HTTP_TIMEOUT,
-    )
-    if response.status_code == 404:
-        # Tag sem Release: usa as notas do historico, se esta versao ja estiver nele, e senao so o numero.
-        entry = changelog.entry_for(version)
+    """A maior versao ja publicada. A tag nasce antes das imagens, e a Release so e criada depois que elas sobem; por isso
+    tag sem Release ainda esta sendo montada (ou falhou) e nao e oferecida."""
+    for version in _tag_versions()[:_MAX_UNPUBLISHED + 1]:
+        response = httpx.get(
+            f"{GITHUB_API_BASE}/releases/tags/v{version}",
+            headers=_GITHUB_HEADERS,
+            timeout=_HTTP_TIMEOUT,
+        )
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        item = response.json()
         return ReleaseInfo(
             version=version,
-            name=entry.title if entry else f"v{version}",
-            changelog=entry.body if entry else "",
-            published_at=entry.date if entry else None,
+            name=item.get("name") or item["tag_name"],
+            changelog=item.get("body") or "",
+            published_at=item.get("published_at"),
             is_current=version == settings.app_version,
         )
-    response.raise_for_status()
-    item = response.json()
-    return ReleaseInfo(
-        version=version,
-        name=item.get("name") or item["tag_name"],
-        changelog=item.get("body") or "",
-        published_at=item.get("published_at"),
-        is_current=version == settings.app_version,
-    )
+    return None
 
 
 def _inspect_self() -> Optional[dict]:

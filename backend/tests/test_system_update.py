@@ -195,3 +195,21 @@ class TestProblemaDaAtualizacaoAutomatica:
         with patch.object(system_update, "fetch_latest_release", return_value=fake_release):
             resp = client.get("/system/version", headers=_auth_headers(admin_token))
         assert resp.json()["auto_update_problem"] == "sem_socket"
+
+
+def test_versao_ainda_sem_release_nao_e_oferecida(monkeypatch):
+    import httpx
+
+    from app.core import system_update
+
+    def github(url, **kwargs):
+        request = httpx.Request("GET", url)
+        if url.endswith("/tags"):
+            return httpx.Response(200, json=[{"name": "v9.0.0"}, {"name": "v9.1.0"}], request=request)
+        if url.endswith("/v9.1.0"):
+            return httpx.Response(404, request=request)
+        return httpx.Response(200, json={"tag_name": "v9.0.0", "name": "v9.0.0", "body": ""}, request=request)
+
+    monkeypatch.setattr(system_update.httpx, "get", github)
+    assert system_update.fetch_latest_release(force=True).version == "9.0.0"
+    system_update.clear_release_cache()
