@@ -56,7 +56,7 @@ O backend responde em `/health` **[do código]** (o compose usa isso no healthch
 
 ## FAQ
 
-**Perdi a `ENCRYPTION_KEY`. E agora?** Os secrets cifrados (Power BI, Google, IA) ficam ilegíveis. Cadastre-os de novo. Veja o [capítulo 8](08-backup-e-restauracao.md).
+**Perdi a `ENCRYPTION_KEY`. E agora?** Os secrets cifrados (Power BI, Google, IA e senha do SMTP) ficam ilegíveis **[do código]**. Cadastre-os de novo. Veja o [capítulo 8](08-backup-e-restauracao.md).
 
 **Atualizar apaga meus dados?** Não. O banco, os uploads e as chaves geradas ficam em volumes Docker separados da imagem **[do README]**.
 
