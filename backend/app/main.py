@@ -213,6 +213,23 @@ async def request_timing(request: Request, call_next):
     return response
 
 
+# Tudo em /static e servido da mesma origem do app. Mesmo que um arquivo perigoso chegue ao disco, o navegador nao pode
+# adivinhar um tipo executavel (nosniff) nem rodar script nele (CSP sem nenhuma origem de script, em sandbox).
+_STATIC_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+}
+
+
+@app.middleware("http")
+async def static_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        for name, value in _STATIC_HEADERS.items():
+            response.headers[name] = value
+    return response
+
+
 # Absoluto (relativo a este arquivo, nao ao cwd) -- rodar `uvicorn app.main:app` de um
 # diretorio diferente de backend/ nao deve quebrar silenciosamente o serving de uploads.
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"

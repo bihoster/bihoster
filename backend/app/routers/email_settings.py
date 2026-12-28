@@ -107,7 +107,7 @@ def upload_email_logo(
     """Logo so dos e-mails. Sem ela, os e-mails usam a logo da marca."""
     row = _get_or_create_settings(db)
     old_url = row.email_logo_url
-    row.email_logo_url = _save_upload(file)
+    row.email_logo_url = _save_upload(file, extra_formats=False)
     db.commit()
     db.refresh(row)
     _delete_upload_if_exists(old_url)
