@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # estiver exposto direto na internet sem proxy na frente -- qualquer cliente poderia forjar
     # o header e enganar essa checagem.
     trust_proxy_headers: bool = False
+    # Quantos proxies confiaveis ha entre o navegador e o backend (nginx do frontend = 1; Caddy na frente do nginx = 2). Com
+    # TRUST_PROXY_HEADERS ligado, o limite de taxa usa o IP que esse proxy gravou no fim do X-Forwarded-For (o que vem antes
+    # disso e escrito pelo cliente e pode ser forjado).
+    trusted_proxy_hops: int = 1
     # Enche os caches do Power BI em segundo plano logo depois que o backend sobe e os renova antes de
     # vencerem (ver app/core/cache_warmup.py). Desligue se nao quiser chamadas ao Power BI sem
     # ninguem usando o portal.
