@@ -27,7 +27,8 @@ docker compose exec backend python -m app.identity_key taskhoster
 ```
 
 A chave e diferente para cada identificador de servico e muda junto com o `GATEWAY_SHARED_SECRET`. Quem atualiza o
-portao precisa recriar o Caddy (`docker compose up -d`), porque `rotas.caddy` passou a repassar o cabecalho novo.
+portao precisa baixar o `rotas.caddy` novo (`git pull`) e recriar o Caddy (`docker compose up -d --force-recreate caddy`),
+porque o arquivo passou a repassar o cabecalho novo.
 
 ## Instalar pelo sistema
 
