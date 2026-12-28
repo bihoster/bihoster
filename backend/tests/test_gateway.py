@@ -802,10 +802,11 @@ class TestLimiteDoCallback:
         chave = router_client_key(_pedido({"X-Gateway-Secret": SEGREDO, "X-Forwarded-For": "203.0.113.7"}))
         assert chave == "203.0.113.7"
 
-    def test_so_o_primeiro_ip_da_lista_conta(self):
+    def test_so_o_ultimo_ip_da_lista_conta(self):
+        # Antes valia o primeiro, que e o que o cliente escreve (forjavel). O Caddy acrescenta o IP real no fim.
         from app.routers.gateway import router_client_key
 
-        chave = router_client_key(_pedido({"X-Gateway-Secret": SEGREDO, "X-Forwarded-For": "203.0.113.7, 10.0.0.1"}))
+        chave = router_client_key(_pedido({"X-Gateway-Secret": SEGREDO, "X-Forwarded-For": "6.6.6.6, 203.0.113.7"}))
         assert chave == "203.0.113.7"
 
     def test_sem_o_segredo_o_ip_encaminhado_e_ignorado(self):
