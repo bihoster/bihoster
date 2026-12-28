@@ -83,3 +83,17 @@ class ServiceMineOut(BaseModel):
     icon: Optional[str] = None
     open_in_new_tab: bool
     url: Optional[str] = None
+
+
+class CatalogOut(BaseModel):
+    slug: str
+    name: str
+    description: str
+    icon: str
+    registered: bool
+    configured: bool
+    can_install: bool
+    installing: bool
+    error: str | None = None
+    command: str | None = None
+

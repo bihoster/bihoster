@@ -55,6 +55,29 @@ export async function listServices(): Promise<AdminService[]> {
   return data;
 }
 
+export interface CatalogService {
+  slug: string;
+  name: string;
+  description: string;
+  icon: string;
+  registered: boolean;
+  configured: boolean;
+  can_install: boolean;
+  installing: boolean;
+  error?: string | null;
+  command?: string | null;
+}
+
+export async function listCatalog(): Promise<CatalogService[]> {
+  const { data } = await api.get("/services/catalog");
+  return data;
+}
+
+export async function installService(slug: string): Promise<CatalogService> {
+  const { data } = await api.post(`/services/catalog/${slug}/install`);
+  return data;
+}
+
 export async function createService(input: ServiceInput): Promise<AdminService> {
   const { data } = await api.post("/services/", input);
   return data;

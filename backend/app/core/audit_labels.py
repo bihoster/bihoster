@@ -32,6 +32,7 @@ ACTION_LABELS: dict[str, str] = {
     "create": "Criado",
     "update": "Atualizado",
     "delete": "Excluido",
+    "service_install": "Instalacao de servico pedida",
     "add_group_member": "Membro adicionado ao grupo",
     "invite_group_member": "Convite de grupo criado",
     "set_access": "Acesso de grupo alterado",

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   updateService: vi.fn(),
   deleteService: vi.fn(),
   showToast: vi.fn(),
+  listCatalog: vi.fn().mockResolvedValue([]),
+  installService: vi.fn(),
 }));
 
 vi.mock("../../api/services", () => ({
@@ -17,6 +19,8 @@ vi.mock("../../api/services", () => ({
   createService: mocks.createService,
   updateService: mocks.updateService,
   deleteService: mocks.deleteService,
+  listCatalog: mocks.listCatalog,
+  installService: mocks.installService,
 }));
 vi.mock("../../components/reports/PermissionsPanel", () => ({
   default: (props: { kind: string; itemId: number; itemName: string }) => <div data-testid="painel">{`${props.kind}:${props.itemId}:${props.itemName}`}</div>,
@@ -56,6 +60,7 @@ async function abrirMenu(nome: string) {
 
 beforeEach(() => {
   Object.values(mocks).forEach((fn) => fn.mockReset());
+  mocks.listCatalog.mockResolvedValue([]);
   mocks.listServices.mockResolvedValue([servico()]);
   mocks.createService.mockResolvedValue(servico());
   mocks.updateService.mockResolvedValue(servico());

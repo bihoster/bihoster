@@ -29,6 +29,14 @@ docker compose exec backend python -m app.identity_key taskhoster
 A chave e diferente para cada identificador de servico e muda junto com o `GATEWAY_SHARED_SECRET`. Quem atualiza o
 portao precisa recriar o Caddy (`docker compose up -d`), porque `rotas.caddy` passou a repassar o cabecalho novo.
 
+## Instalar pelo sistema
+
+Em Administracao > Servicos, a lista "Disponiveis para instalar" sobe os servicos conhecidos (hoje, o taskhoster). Com a
+atualizacao automatica ligada (acesso ao socket do Docker) aparece o botao **Instalar**; sem ela, o comando para copiar e
+rodar no servidor. So o administrador da plataforma ve a lista, e a imagem vem de uma lista fixa no codigo. O comando leva
+a chave do servico. O registro de DNS do subdominio continua manual. Se a imagem for privada, rode antes `docker login`
+no servidor e use o comando: o botao nao tem as credenciais.
+
 ## Subir (producao)
 
 1. DNS: dois registros A apontando para o servidor: `app` e `*.app` (ex.: `app.exemplo.com` e `*.app.exemplo.com`).

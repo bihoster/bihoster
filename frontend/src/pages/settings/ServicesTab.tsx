@@ -11,6 +11,7 @@ import MenuIcon from "../../components/MenuIcon";
 import Modal from "../../components/Modal";
 import { SkeletonList } from "../../components/Skeleton";
 import { pathsFromText, slugFromName } from "../../utils/services";
+import ServiceCatalog from "./ServiceCatalog";
 
 function ServiceForm({ service, onSaved, onClose }: { service?: AdminService | null; onSaved: () => void; onClose: () => void }) {
   const [name, setName] = useState(service?.name ?? "");
@@ -191,7 +192,7 @@ export default function ServicesTab() {
           <h2 className="settings-section-title">Serviços</h2>
           <p className="settings-section-desc">
             Serviços externos (como n8n e Grafana) que abrem pelo login do sistema, cada um no seu subdomínio. O sistema só cadastra o
-            serviço: o contêiner é iniciado por fora, numa rede interna. Quem pode abrir cada serviço é definido em "Gerenciar
+            serviço: o contêiner roda numa rede interna, iniciado por fora ou instalado pela lista abaixo. Quem pode abrir cada serviço é definido em "Gerenciar
             permissões" de cada um (ou pela permissão geral "Acessar serviços", em Gerenciar usuários).
           </p>
         </div>
@@ -276,6 +277,8 @@ export default function ServicesTab() {
           ))}
         </div>
       )}
+
+      <ServiceCatalog onInstalled={() => void load().catch(() => undefined)} />
 
       {managing && <PermissionsPanel kind="service" itemId={managing.id} itemName={managing.name} onClose={() => setManaging(null)} />}
       {creating && <ServiceForm onSaved={load} onClose={() => setCreating(false)} />}

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core import gateway, service_access
+from app.core import gateway, service_access, service_catalog
 from app.core.access_engine import effective_access
 from app.core.audit import log_action
 from app.core.config import settings
@@ -18,7 +18,7 @@ from app.core.workspace_deps import require_platform_admin
 from app.models.service import Service, ServiceGrant
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.schemas.service import ServiceCreate, ServiceMineOut, ServiceOption, ServiceOut, ServiceUpdate
+from app.schemas.service import CatalogOut, ServiceCreate, ServiceMineOut, ServiceOption, ServiceOut, ServiceUpdate
 
 router = APIRouter(prefix="/services", tags=["services"])
 
@@ -80,6 +80,55 @@ def service_options(
     like = "%" + search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     query = db.query(Service).filter(Service.name.ilike(like, escape="\\")).order_by(Service.name).limit(20)
     return [ServiceOption(id=s.id, name=s.name, slug=s.slug) for s in query.all()]
+
+
+def _catalog_out(db: Session, item: service_catalog.CatalogItem) -> CatalogOut:
+    configured = service_catalog.configured()
+    state = service_catalog.state_of(item.slug)
+    return CatalogOut(
+        slug=item.slug,
+        name=item.name,
+        description=item.description,
+        icon=item.icon,
+        registered=db.query(Service).filter(Service.slug == item.slug).first() is not None,
+        configured=configured,
+        can_install=service_catalog.can_install(),
+        installing=state == "installing",
+        error=state.removeprefix("error: ") if state and state.startswith("error: ") else None,
+        # O comando leva a chave do servico: so o administrador da plataforma chega nesta rota
+        command=service_catalog.command(item) if configured else None,
+    )
+
+
+@router.get("/catalog", response_model=list[CatalogOut])
+def catalog(db: Session = Depends(get_db), _=Depends(require_platform_admin)):
+    return [_catalog_out(db, item) for item in service_catalog.CATALOG.values()]
+
+
+@router.post("/catalog/{slug}/install", response_model=CatalogOut, status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("10/minute")
+def install_service(
+    request: Request,
+    slug: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_admin),
+):
+    item = service_catalog.CATALOG.get(slug)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Servico nao encontrado")
+    if not service_catalog.can_install():
+        raise HTTPException(status_code=403, detail="Instalar pelo botao exige o portao configurado e o acesso ao Docker")
+    existing = db.query(Service).filter(Service.slug == item.slug).first()
+    if existing is not None and existing.upstream_url != item.upstream_url:
+        raise HTTPException(status_code=409, detail="Ja existe outro servico com esse endereco")
+    if not service_catalog.install(item):
+        raise HTTPException(status_code=409, detail="Este servico ja esta sendo instalado")
+    if existing is None:
+        db.add(Service(name=item.name, slug=item.slug, upstream_url=item.upstream_url, description=item.description,
+                       icon=item.icon, open_in_new_tab=True, enabled=True, created_by=current_user.id))
+        db.commit()
+    log_action(db, "service_install", "service", user_id=current_user.id, details=f"{item.slug} ({item.image})")
+    return _catalog_out(db, item)
 
 
 @router.get("/", response_model=list[ServiceOut])
