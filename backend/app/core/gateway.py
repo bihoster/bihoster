@@ -34,6 +34,7 @@ from app.core.access_engine import effective_access
 from app.core.access_schedule import evaluate_schedule
 from app.core.config import settings
 from app.core.security import password_fingerprint
+from app.core.service_access import services_the_user_can_open
 from app.core.service_upstream import SLUG_RE, PinnedUpstream, pin_upstream
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_extension import AccessExtensionRequest
@@ -49,7 +50,8 @@ STATE_COOKIE_SECONDS = 600
 MAX_PUBLIC_PATHS = 10
 UPSTREAM_RECHECK_SECONDS = 60
 # Validade da identidade assinada: cada pedido leva uma nova
-IDENTITY_SECONDS = 60
+IDENTITY_SECONDS = 60
+MAX_IDENTITY_APPS = 20
 
 # Caracteres que um caminho publico pode ter, sem nenhuma codificacao. O que fugir disso nunca e tratado como publico.
 _PLAIN_PATH_RE = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@/-]*$")
@@ -100,11 +102,19 @@ def identity_key(slug: str) -> str:
     return _b64(hmac.new(secret, f"identity:{slug}".encode("utf-8"), hashlib.sha256).digest())
 
 
+def _other_apps(db: Session, user: User, current: Service) -> list[dict]:
+    """Os outros servicos que a pessoa pode abrir, para o menu de modulos do proprio servico. O limite segura o tamanho
+    do cabecalho."""
+    others = [item for item in services_the_user_can_open(db, user.id) if item.slug != current.slug]
+    return [{"name": item.name, "url": f"https://{item.slug}.{base_domain()}", "icon": item.icon,
+             "tab": item.open_in_new_tab is not False} for item in others[:MAX_IDENTITY_APPS]]
+
+
 def signed_identity(db: Session, user: User, service: Service) -> str:
     """Valor do X-BH-Identity. Os servicos dividem uma rede e um deles poderia chamar outro direto com um X-BH-User-Email
     inventado; a assinatura, com a chave de cada servico, deixa quem recebe conferir que veio do portao."""
     data = {"email": user.email, "name": user.name, "admin": is_platform_admin(db, user.id),
-            "exp": int(time.time()) + IDENTITY_SECONDS}
+            "exp": int(time.time()) + IDENTITY_SECONDS, "apps": _other_apps(db, user, service)}
     body = _b64(json.dumps(data, separators=(",", ":")).encode("utf-8"))
     signature = hmac.new(identity_key(service.slug).encode(), body.encode(), hashlib.sha256).digest()
     return f"{body}.{_b64(signature)}"

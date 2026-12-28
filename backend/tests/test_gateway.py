@@ -861,6 +861,22 @@ def test_identidade_assinada_por_servico(db_session):
     assert 0 < data["exp"] - time.time() <= 60
     key = gateway.identity_key("taskhoster")
     assert decode(signature) == hmac.new(key.encode(), body.encode(), hashlib.sha256).digest()
+    assert data["apps"] == []
     # a chave de um servico nao serve para outro, e nao e o segredo do roteador
     assert key != gateway.identity_key("n8n") and SEGREDO not in key
 
+
+def test_identidade_leva_os_outros_servicos_que_a_pessoa_abre(db_session, monkeypatch):
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    user = User(name="Ana", email="ana@example.com", hashed_password="x")
+    db_session.add(user)
+    db_session.commit()
+    atual = Service(name="task", slug="taskhoster", upstream_url="http://taskhoster:8000")
+    outro = SimpleNamespace(name="n8n", slug="n8n", icon="hub", open_in_new_tab=None)
+    monkeypatch.setattr(gateway, "services_the_user_can_open", lambda db, user_id: [outro, atual])
+    body = gateway.signed_identity(db_session, user, atual).split(".")[0]
+    apps = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["apps"]
+    assert apps == [{"name": "n8n", "url": f"https://n8n.{gateway.base_domain()}", "icon": "hub", "tab": True}]
