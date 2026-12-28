@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core import gateway
 from app.core.audit import log_action, log_view_once
 from app.core.database import get_db
-from app.core.rate_limit import limiter
+from app.core.rate_limit import forwarded_client_ip, limiter
 from app.models.service import Service
 from app.models.user import User
 from app.routers.auth import get_current_user
@@ -145,7 +145,8 @@ def router_client_key(request: Request) -> str:
     quem chamou, mas so se confia nele quando o pedido traz o segredo do roteador; sem o segredo, vale o IP da conexao."""
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded and gateway.enabled() and gateway.secret_ok(request.headers.get("x-gateway-secret")):
-        return forwarded.split(",")[0].strip() or get_remote_address(request)
+        # So a entrada que o Caddy acrescentou no fim e confiavel; as anteriores vem de quem chamou e podem ser forjadas
+        return forwarded_client_ip(forwarded) or get_remote_address(request)
     return get_remote_address(request)
 
 

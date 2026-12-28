@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.6 - 2026-12-28 - O limite do portão de serviços não aceita mais IP forjado
+
+- **O problema:** o limite de pedidos da volta do login do portão de serviços usava a **primeira** entrada do `X-Forwarded-For`, justamente a que quem chama escreve. Dava para fugir do limite (ou gastar o de outra pessoa) mandando um IP falso.
+- **Agora:** vale a entrada que o roteador (Caddy) acrescentou no **fim** da lista, e só em pedidos que trazem o segredo do roteador. Quem usa o roteador sem outro proxy na frente não percebe diferença.
+- **Caddy atrás de outro proxy:** se o IP real chegar antes da última entrada, o limite passa a contar pelo IP desse proxy da frente.
+
 ## 1.65.2 - 2026-12-28 - O limite de tentativas do login passa a valer por pessoa, não para todo mundo junto
 
 - **O problema:** atrás do nginx do próprio BIHoster, todo pedido chegava ao backend com o mesmo IP (o do nginx). O limite de 10 tentativas por minuto do login (e os outros limites por minuto) virava **um balde só para todas as pessoas**: bastava uma pessoa ou um script errar a senha 10 vezes para travar o login de todos.

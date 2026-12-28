@@ -44,6 +44,15 @@ def test_com_trust_proxy_sem_header_cai_no_ip_da_conexao(monkeypatch):
     assert client_key(_request("203.0.113.9")) == "172.18.0.5"
 
 
+def test_forwarded_client_ip_ignora_o_que_o_cliente_escreveu():
+    from app.core.rate_limit import forwarded_client_ip
+
+    assert forwarded_client_ip("6.6.6.6, 203.0.113.7") == "203.0.113.7"
+    assert forwarded_client_ip("6.6.6.6, 203.0.113.7", hops=2) == "6.6.6.6"
+    assert forwarded_client_ip("203.0.113.7", hops=2) is None
+    assert forwarded_client_ip("") is None
+
+
 def test_login_atras_do_proxy_um_ip_estourar_nao_trava_os_outros(client, monkeypatch):
     monkeypatch.setattr(settings, "trust_proxy_headers", True)
     monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
