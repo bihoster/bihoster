@@ -96,4 +96,7 @@ class CatalogOut(BaseModel):
     installing: bool
     error: str | None = None
     command: str | None = None
+    version: str
+    installed_version: str | None = None
+    update_available: bool = False
 

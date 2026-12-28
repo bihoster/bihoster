@@ -12,6 +12,13 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.4 - 2026-12-28 - O task se atualiza sem precisar atualizar o portal
+
+- **Versão nova do task pela própria tela:** em **Administração > Serviços** o portal mostra a versão instalada e, quando sai outra, o botão **Atualizar**. Os quadros e cartões ficam guardados.
+- **Aviso de atualização na hora certa:** o portal só oferece versão que já terminou de ser publicada.
+
+![Serviço disponível para instalar, com a última versão (dados fictícios)](img/servicos-versao-do-task.jpg)
+
 ## 1.65.3 - 2026-12-28 - O task passa a parecer parte do portal
 
 - **Foto, nome e conta:** o portão envia a foto e o resumo da conta. No task, **Minha conta** fica igual à do portal.

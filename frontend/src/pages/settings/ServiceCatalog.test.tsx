@@ -32,3 +32,13 @@ describe("ServiceCatalog", () => {
     expect(screen.queryByRole("button", { name: "Instalar" })).toBeNull();
   });
 });
+
+it("mostra a versão nova e atualiza depois de confirmar", async () => {
+  mocks.listCatalog.mockResolvedValue([{ ...item, registered: true, version: "0.4.0", installed_version: "0.3.5", update_available: true }]);
+  mocks.installService.mockResolvedValue(item);
+  render(<ServiceCatalog onInstalled={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Atualizar" }));
+  expect(screen.getByText(/Versão 0.4.0 disponível/)).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("button", { name: "Atualizar" })[1]);
+  await waitFor(() => expect(mocks.installService).toHaveBeenCalledWith("taskhoster"));
+});

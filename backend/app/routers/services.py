@@ -85,6 +85,8 @@ def service_options(
 def _catalog_out(db: Session, item: service_catalog.CatalogItem) -> CatalogOut:
     configured = service_catalog.configured()
     state = service_catalog.state_of(item.slug)
+    version = service_catalog.latest_version(item)
+    installed = service_catalog.installed_version(item)
     return CatalogOut(
         slug=item.slug,
         name=item.name,
@@ -96,7 +98,10 @@ def _catalog_out(db: Session, item: service_catalog.CatalogItem) -> CatalogOut:
         installing=state == "installing",
         error=state.removeprefix("error: ") if state and state.startswith("error: ") else None,
         # O comando leva a chave do servico: so o administrador da plataforma chega nesta rota
-        command=service_catalog.command(item) if configured else None,
+        command=service_catalog.command(item, version) if configured else None,
+        version=version,
+        installed_version=installed,
+        update_available=installed is not None and installed != version,
     )
 
 
@@ -121,13 +126,15 @@ def install_service(
     existing = db.query(Service).filter(Service.slug == item.slug).first()
     if existing is not None and existing.upstream_url != item.upstream_url:
         raise HTTPException(status_code=409, detail="Ja existe outro servico com esse endereco")
-    if not service_catalog.install(item):
+    # Na hora de instalar a versao e consultada de novo, sem o cache
+    version = service_catalog.latest_version(item, force=True)
+    if not service_catalog.install(item, version):
         raise HTTPException(status_code=409, detail="Este servico ja esta sendo instalado")
     if existing is None:
         db.add(Service(name=item.name, slug=item.slug, upstream_url=item.upstream_url, description=item.description,
                        icon=item.icon, open_in_new_tab=True, enabled=True, created_by=current_user.id))
         db.commit()
-    log_action(db, "service_install", "service", user_id=current_user.id, details=f"{item.slug} ({item.image})")
+    log_action(db, "service_install", "service", user_id=current_user.id, details=f"{item.slug} ({service_catalog.image(item, version)})")
     return _catalog_out(db, item)
 
 

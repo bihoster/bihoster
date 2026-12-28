@@ -704,6 +704,7 @@ SHOTS = [
     ("atualizacoes-aviso-automatica", "1.63.1", (1280, 620), shot_updates_auto_warning),
     ("servicos-instalar", "1.65.0", (1280, 900), shot_services_install),
     ("servicos-instalar-task", "1.65.1", (1280, 900), shot_services_install),
+    ("servicos-versao-do-task", "1.65.4", (1280, 900), shot_services_install),
 ]
 
 

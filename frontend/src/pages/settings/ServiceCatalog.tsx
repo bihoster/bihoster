@@ -64,10 +64,19 @@ export default function ServiceCatalog({ onInstalled }: { onInstalled: () => voi
                 {item.registered && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--color-text-muted)" }}>(cadastrado)</span>}
               </div>
               <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>{item.description}</div>
+              {item.version && (
+                <div style={{ fontSize: 12, color: "var(--color-text-muted)", marginTop: 4 }}>
+                  {item.update_available
+                    ? `Instalada a ${item.installed_version}. Versão ${item.version} disponível.`
+                    : item.installed_version
+                      ? `Versão ${item.installed_version}, a mais nova.`
+                      : `Última versão: ${item.version}.`}
+                </div>
+              )}
             </div>
             {item.can_install ? (
               <button type="button" className="btn btn-primary btn-sm" disabled={item.installing} onClick={() => setConfirming(item)}>
-                {item.installing ? "Instalando..." : item.registered ? "Instalar de novo" : "Instalar"}
+                {item.installing ? "Instalando..." : item.update_available ? "Atualizar" : item.registered ? "Instalar de novo" : "Instalar"}
               </button>
             ) : item.command ? (
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowing(showing === item.slug ? null : item.slug)}>
@@ -97,9 +106,9 @@ export default function ServiceCatalog({ onInstalled }: { onInstalled: () => voi
       ))}
       {confirming && (
         <ConfirmDialog
-          title={`Instalar ${confirming.name}`}
+          title={`${confirming.update_available ? "Atualizar" : "Instalar"} ${confirming.name}`}
           message="O servidor baixa a imagem e sobe o contêiner, sem porta publicada. O serviço é cadastrado; depois dê a permissão de acesso a quem deve usar."
-          confirmLabel="Instalar"
+          confirmLabel={confirming.update_available ? "Atualizar" : "Instalar"}
           onConfirm={() => {
             const item = confirming;
             setConfirming(null);

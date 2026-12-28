@@ -64,6 +64,9 @@ export interface CatalogService {
   configured: boolean;
   can_install: boolean;
   installing: boolean;
+  version?: string;
+  installed_version?: string | null;
+  update_available?: boolean;
   error?: string | null;
   command?: string | null;
 }
