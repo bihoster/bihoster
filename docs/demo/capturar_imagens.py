@@ -603,6 +603,14 @@ def shot_services_admin(page):
     page.wait_for_timeout(300)
 
 
+def shot_services_install(page):
+    _make_services()
+    _open_admin(page, "Serviços")
+    page.get_by_text("Disponíveis para instalar").wait_for()
+    page.get_by_text("Disponíveis para instalar").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+
+
 def shot_services_permissions(page):
     _make_services()
     _grant_service_access()
@@ -694,6 +702,7 @@ SHOTS = [
     ("servicos-administracao", "1.63.0", (1280, 700), shot_services_admin),
     ("servicos-permissoes", "1.63.0", (1280, 860), shot_services_permissions),
     ("atualizacoes-aviso-automatica", "1.63.1", (1280, 620), shot_updates_auto_warning),
+    ("servicos-instalar", "1.65.0", (1280, 900), shot_services_install),
 ]
 
 
@@ -743,6 +752,9 @@ def start_demo(log_dir: Path):
         env = dict(
             os.environ,
             GATEWAY_BASE_DOMAIN="app.exemplo.com",
+            # Segredo e portal ficticios: a lista de servicos para instalar so mostra o comando com o portao configurado
+            GATEWAY_SHARED_SECRET="segredo-so-da-demonstracao-0123456789",
+            GATEWAY_PORTAL_URL="https://bi.exemplo.com",
             ENABLE_AUTO_UPDATE="true",
             DOCKER_HOST="unix:///nao-existe/docker.sock",
         )

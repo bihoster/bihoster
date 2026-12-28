@@ -191,8 +191,8 @@ export default function ServicesTab() {
         <div>
           <h2 className="settings-section-title">Serviços</h2>
           <p className="settings-section-desc">
-            Serviços externos (como n8n e Grafana) que abrem pelo login do sistema, cada um no seu subdomínio. O sistema só cadastra o
-            serviço: o contêiner roda numa rede interna, iniciado por fora ou instalado pela lista abaixo. Quem pode abrir cada serviço é definido em "Gerenciar
+            Serviços externos (como n8n e Grafana) que abrem pelo login do sistema, cada um no seu subdomínio. Aqui o serviço é cadastrado; o
+            contêiner roda numa rede interna, iniciado por fora ou instalado pela lista abaixo. Quem pode abrir cada serviço é definido em "Gerenciar
             permissões" de cada um (ou pela permissão geral "Acessar serviços", em Gerenciar usuários).
           </p>
         </div>

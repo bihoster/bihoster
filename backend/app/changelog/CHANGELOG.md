@@ -12,6 +12,15 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.0 - 2026-12-28 - Instalar o taskhoster e entrar nele pelo login do sistema
+
+- **Disponíveis para instalar:** em Administração > Serviços há agora uma lista de serviços conhecidos, começando pelo [taskhoster](https://github.com/bihoster/taskhoster) (quadros de tarefas). Com a atualização automática ligada aparece o botão **Instalar**; sem ela, **Ver comando** mostra o texto para rodar no servidor. Só o administrador da plataforma vê a lista.
+- **Sem segunda senha:** o portão passa a enviar ao serviço a identidade da pessoa, assinada com uma chave própria de cada serviço. O taskhoster confere essa assinatura e cria a conta na primeira visita.
+- **Imagem do taskhoster:** ela ainda é privada. Antes de instalar, rode `docker login ghcr.io` e `docker pull ghcr.io/bihoster/taskhoster:0.2.0` no servidor.
+- **Quem usa o roteador** precisa recriar o Caddy depois de atualizar: `docker compose up -d`. Sem isso o cabeçalho novo não chega ao serviço. Sem o roteador, nada muda.
+
+![Aba Serviços com a lista de serviços disponíveis para instalar (dados fictícios)](img/servicos-instalar.jpg)
+
 ## 1.64.0 - 2026-12-23 - O BIHoster mudou para a organização bihoster
 
 - **Endereço novo:** o código está em [github.com/bihoster/bihoster](https://github.com/bihoster/bihoster) e as imagens em `ghcr.io/bihoster/bihoster-backend` e `ghcr.io/bihoster/bihoster-frontend`.
