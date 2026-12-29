@@ -6,14 +6,17 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import log_view_once
 from app.core.database import get_db
-from app.core.workspace_deps import get_effective_roles_map
+from app.core.root_collection import ROOT_KEY
+from app.core.workspace_catalog import list_items, scope_of_user
+from app.core.workspace_deps import get_effective_roles_map, is_platform_admin
 from app.models.audit_log import AuditLog
 from app.models.favorite import Favorite
 from app.models.report import Report
-from app.models.report_grant import ReportCollection
+from app.models.report_grant import ReportCollection, ReportGrant
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.routers.auth import get_current_user
+from app.routers.workspace_catalog import ItemRow
 from app.schemas.home import HomeReportEntry
 
 router = APIRouter(prefix="/home", tags=["home"])
@@ -26,16 +29,18 @@ CANDIDATES = 200
 RECOMMENDED_DAYS = 30
 
 
-def _to_entry(report: Report, folder: Workspace) -> HomeReportEntry:
+def _to_entry(report: Report, folder: Workspace, pending: bool) -> HomeReportEntry:
     return HomeReportEntry(
         id=report.id,
         name=report.name,
         collection_id=folder.id,
-        collection_name=folder.name,
+        # A Raiz e interna: o nome dela nunca aparece na tela
+        collection_name="" if folder.system_key else folder.name,
         collection_icon=folder.icon,
         collection_color=folder.color,
         thumbnail_url=report.thumbnail_url,
         display_type=report.display_type,
+        pending=pending,
     )
 
 
@@ -69,11 +74,16 @@ class _Visible:
 def _accessible_reports(db: Session, user_id: int) -> _Visible:
     """Os relatorios que a pessoa ve, pelo acesso as colecoes: os das colecoes que ela acessa e os que aparecem em uma
     coleção dela por vinculo (um relatorio em varias coleções entra uma vez). Relatorio dado direto, sem a colecao, fica fora
-    daqui e continua na aba Compartilhados. A Raiz nunca entra: o mapa de acesso ja a tira.
+    daqui e continua na aba Compartilhados. O administrador ve tambem os importados, que ficam na Raiz.
 
     O mesmo relatorio do Power BI cadastrado em varias colecoes aparece uma vez so. Quem o representa e o cadastro que a
-    pessoa favoritou, se houver, senao o mais antigo; abrir um cadastro de qualquer coleção vale para o grupo todo."""
+    pessoa favoritou, se houver, senao o mais antigo que esta numa coleção; abrir um cadastro de qualquer coleção vale para o grupo todo."""
     workspace_ids = set(get_effective_roles_map(db, user_id))
+    root_id = None
+    if is_platform_admin(db, user_id):
+        root_id = db.query(Workspace.id).filter(Workspace.system_key == ROOT_KEY).scalar()
+        if root_id is not None:
+            workspace_ids.add(root_id)
     if not workspace_ids:
         return _Visible({}, {})
 
@@ -94,11 +104,21 @@ def _accessible_reports(db: Session, user_id: int) -> _Visible:
         .order_by(Report.name, Report.id)
         .all()
     )
-    folder_ids = {r.collection_id if r.collection_id in workspace_ids else linked_folder[r.id] for r in reports}
+    # A coleção por onde o relatorio se abre: a dele ou, se ela nao ve essa (ou e a Raiz), a primeira vinculada
+    folder_of = {
+        r.id: r.collection_id if r.collection_id in workspace_ids and r.collection_id != root_id else linked_folder.get(r.id, r.collection_id)
+        for r in reports
+    }
+    folder_ids = set(folder_of.values())
     folders = {w.id: w for w in db.query(Workspace).filter(Workspace.id.in_(folder_ids or {-1})).all()}
     favorite_ids = {
         row[0] for row in db.query(Favorite.report_id).filter(Favorite.user_id == user_id).all()
     }
+
+    # Importado que ainda nao recebeu acesso nenhum: continua so na Raiz e sem permissao propria
+    in_root = [r.id for r in reports if r.collection_id == root_id and r.id not in linked_folder]
+    granted = {row[0] for row in db.query(ReportGrant.report_id).filter(ReportGrant.report_id.in_(in_root or [-1])).distinct()}
+    pending_ids = set(in_root) - granted
 
     # Agrupa os cadastros do mesmo relatorio do Power BI e escolhe quem representa cada grupo
     groups: dict[object, list[Report]] = {}
@@ -108,12 +128,11 @@ def _accessible_reports(db: Session, user_id: int) -> _Visible:
     entries: dict[int, HomeReportEntry] = {}
     canonical: dict[int, int] = {}
     for members in groups.values():
-        chosen = next((r for r in members if r.id in favorite_ids), None) or min(members, key=lambda r: r.id)
-        folder_id = chosen.collection_id if chosen.collection_id in workspace_ids else linked_folder[chosen.id]
-        folder = folders.get(folder_id)
+        chosen = next((r for r in members if r.id in favorite_ids), None) or min(members, key=lambda r: (folder_of[r.id] == root_id, r.id))
+        folder = folders.get(folder_of[chosen.id])
         if folder is None:
             continue
-        entries[chosen.id] = _to_entry(chosen, folder)
+        entries[chosen.id] = _to_entry(chosen, folder, chosen.id in pending_ids)
         for member in members:
             canonical[member.id] = chosen.id
 
@@ -153,6 +172,16 @@ def record_collection_view(
 def list_home_reports(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Todos os relatorios que a pessoa ve pelo acesso as colecoes, em ordem de nome."""
     return _accessible_reports(db, current_user.id).unique()
+
+
+@router.get("/datasets", response_model=list[ItemRow])
+def list_home_datasets(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Os modelos semanticos que a pessoa ve: todos para quem tem o catalogo de modelos (o administrador tem), senao so os
+    que recebeu direto. Vem com o que ela pode fazer em cada um."""
+    scope = scope_of_user(db, current_user.id)
+    if not (scope.all_datasets or scope.dataset_ids):
+        return []
+    return list_items(db, scope, connection_id=None, workspace_id=None, kind="dataset", page_size=None)["items"]
 
 
 @router.get("/recent", response_model=list[HomeReportEntry])

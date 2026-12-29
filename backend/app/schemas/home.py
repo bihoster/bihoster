@@ -15,3 +15,5 @@ class HomeReportEntry(BaseModel):
     collection_color: Optional[str] = None
     thumbnail_url: Optional[str] = None
     display_type: str
+    # Importado que ainda nao recebeu acesso nenhum (so o administrador o ve)
+    pending: bool = False

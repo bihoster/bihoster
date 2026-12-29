@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.workspace_deps import get_effective_role, get_effective_roles_map
+from app.core.workspace_deps import get_effective_role, get_effective_roles_map, is_platform_admin
 from app.models.favorite import Favorite
 from app.models.report import Report
 from app.models.user import User
@@ -22,6 +22,9 @@ def list_favorites(db: Session = Depends(get_db), current_user: User = Depends(g
         .filter(Favorite.user_id == current_user.id)
         .all()
     )
+    # O administrador ve todos, inclusive os importados que ficam na Raiz (fora do mapa de coleções)
+    if is_platform_admin(db, current_user.id):
+        return reports
     accessible_workspace_ids = set(get_effective_roles_map(db, current_user.id).keys())
     return [r for r in reports if r.collection_id in accessible_workspace_ids]
 

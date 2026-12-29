@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta, timezone
 
+from app.core.root_collection import ensure_root_collection
 from app.models.audit_log import AuditLog
+from app.models.report import Report
 from tests.access_helpers import tirar_acesso
 
 
@@ -338,3 +340,75 @@ def test_recomendado_soma_as_aberturas_do_mesmo_relatorio_em_varias_colecoes(cli
     recommended = client.get("/home/recommended", headers=admin).json()
 
     assert [r["name"] for r in recommended] == ["Carteira", "Caixa"]
+
+
+def _imported_report(db_session, connection: dict, name: str, pbi_report: str, dataset: str | None = None) -> int:
+    """Um relatorio como a sincronizacao deixa: na Raiz, sem acesso dado a ninguem."""
+    report = Report(
+        name=name,
+        collection_id=ensure_root_collection(db_session).id,
+        powerbi_connection_id=connection["id"],
+        pbi_workspace_id="pbi-ws-1",
+        pbi_report_id=pbi_report,
+        pbi_dataset_id=dataset,
+        source="sync",
+    )
+    db_session.add(report)
+    db_session.commit()
+    return report.id
+
+
+def test_administrador_ve_os_relatorios_importados_sem_o_nome_da_raiz(client, db_session):
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    _report(client, admin, _workspace(client, admin, "Comercial"), connection, "Vendas")
+    _imported_report(db_session, connection, "Importado", "pbi-importado")
+
+    reports = client.get("/home/reports", headers=admin).json()
+
+    assert [(r["name"], r["collection_name"], r["pending"]) for r in reports] == [
+        ("Importado", "", True),
+        ("Vendas", "Comercial", False),
+    ]
+
+
+def test_quem_nao_e_administrador_nao_ve_os_relatorios_importados(client, db_session):
+    admin, _ = _register_and_login(client)
+    _imported_report(db_session, _connection(client, admin), "Importado", "pbi-importado")
+    outro, _ = _register_and_login(client, "outro@example.com")
+
+    assert client.get("/home/reports", headers=outro).json() == []
+
+
+def test_cadastro_em_colecao_representa_o_mesmo_relatorio_importado(client, db_session):
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    _imported_report(db_session, connection, "Carteira", "pbi-carteira")
+    cadastrado = _same_powerbi_report(client, admin, _workspace(client, admin, "Comercial"), connection, "Carteira")
+
+    reports = client.get("/home/reports", headers=admin).json()
+
+    assert [(r["id"], r["collection_name"], r["pending"]) for r in reports] == [(cadastrado["id"], "Comercial", False)]
+
+
+def test_favorito_importado_aparece_para_o_administrador(client, db_session):
+    admin, _ = _register_and_login(client)
+    report_id = _imported_report(db_session, _connection(client, admin), "Importado", "pbi-importado")
+    assert client.post(f"/favorites/{report_id}", headers=admin).status_code == 201
+
+    assert [r["id"] for r in client.get("/favorites/", headers=admin).json()] == [report_id]
+
+
+def test_modelos_da_tela_inicial_so_para_quem_tem_permissao(client, db_session):
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    for i in range(3):
+        _imported_report(db_session, connection, f"R{i}", f"pbi-{i}", dataset=f"modelo-{i}")
+    outro, _ = _register_and_login(client, "outro@example.com")
+
+    modelos = client.get("/home/datasets", headers=admin)
+
+    assert modelos.status_code == 200, modelos.text
+    assert [(m["kind"], m["reports_count"], m["can"]["refresh"]) for m in modelos.json()] == [("dataset", 1, True)] * 3
+    assert client.get("/home/datasets", headers=outro).json() == []
+    assert client.get("/home/datasets").status_code == 401

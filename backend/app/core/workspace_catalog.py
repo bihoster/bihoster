@@ -175,10 +175,11 @@ def list_items(
     descending: bool = False,
     pending_only: bool = False,
     page: int = 1,
-    page_size: int = 25,
+    page_size: int | None = 25,
 ) -> dict:
-    """Relatorios e modelos de um workspace (ou de todos), numa lista so, paginada no servidor."""
-    page_size = max(1, min(page_size, MAX_PAGE_SIZE))
+    """Relatorios e modelos de um workspace (ou de todos), numa lista so, paginada no servidor. Sem `page_size`, vem tudo."""
+    if page_size is not None:
+        page_size = max(1, min(page_size, MAX_PAGE_SIZE))
     page = max(1, page)
     needle = search.strip().lower()
     access = scope.access
@@ -240,6 +241,8 @@ def list_items(
     }
     items.sort(key=keys.get(sort, keys["name"]), reverse=descending)
     total = len(items)
+    if page_size is None:
+        page, page_size = 1, max(total, 1)
     page_items = items[(page - 1) * page_size : page * page_size]
 
     # Enriquece so a pagina: coleções, rostos, RLS e o que a pessoa pode fazer em cada item
