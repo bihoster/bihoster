@@ -12,6 +12,32 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.7 - 2026-12-29 - Tudo dos relatórios agora no Início
+
+A página **Relatórios** saiu do menu. O que se fazia lá agora é feito no **Início**.
+
+- **Todos os relatórios para o administrador:** inclusive os importados do Power BI que ainda não estão em nenhuma coleção. Quem tem a permissão de catálogo também vê todos, e abre só os que pode.
+- **Sobre:** nos três pontinhos do relatório, com três abas. **Geral** mostra workspace, conta, coleções e modelo semântico. **Atualização** mostra a última e a próxima, com **Atualizar agora** e **Histórico de atualização**. **Segurança** mostra a segurança por linha e o acesso, com **Configurar segurança**. Cada botão aparece para quem tem permissão. O modelo semântico não ocupa cartão no Início.
+- **Avisar por e-mail:** em **Gerenciar acesso**, marque para quem for adicionado receber o nome do relatório e o link. Nada vai em anexo, e grupos não recebem. O texto pode ser mudado em **Administração > E-mail**. O item "Enviar por e-mail" saiu do Início e continua dentro da coleção.
+- **Acesso aos dados pelo nível:** em **Gerenciar acesso**, quem tem **Gerenciar** num relatório atualiza os dados e vê o histórico; o novo nível **Administrador** também configura a segurança por linha. Quem já tinha Gerenciar passa a atualizar o modelo desses relatórios.
+- **Coleções:** também nos três pontinhos.
+- **Selecionar** e **Sincronizar:** nos três pontinhos no topo do Início. Com a seleção, compartilhe ou mude as coleções de vários relatórios de uma vez.
+- **Novo:** selo no cartão do relatório importado que ainda não tem acesso dado a ninguém.
+- **Página de capa:** em **Editar**, escolha a página que abre ao clicar no relatório. Ela também vira a miniatura, que passou para dentro de Editar.
+- O campo de filtro por nome saiu do Início; a busca do topo continua.
+
+![Início com todos os relatórios (dados fictícios)](img/inicio-tudo-junto.jpg)
+
+![Três pontinhos de um relatório no Início (dados fictícios)](img/inicio-menu-completo.jpg)
+
+![Janela Sobre de um relatório (dados fictícios)](img/inicio-sobre.jpg)
+
+![Seleção de vários relatórios no Início (dados fictícios)](img/inicio-selecionar.jpg)
+
+![Três pontinhos no topo do Início (dados fictícios)](img/inicio-menu-do-topo.jpg)
+
+![Escolha da página de capa em Editar (dados fictícios)](img/editar-pagina-de-capa.jpg)
+
 ## 1.65.6 - 2026-12-29 - Cada serviço com a sua imagem
 
 - **task com o logo dele:** na lista de serviços e no menu do topo, o task aparece com o próprio logo.
