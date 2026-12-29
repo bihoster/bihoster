@@ -12,8 +12,9 @@ const LEVELS: Record<PanelKind, Level[]> = {
     { name: "Ver e exportar", text: "Além de ver, envia o relatório por e-mail e exporta (PDF, imagem, PowerPoint e Excel)." },
     {
       name: "Gerenciar",
-      text: "Tudo isso, mais editar os dados do relatório, trocar a miniatura, atualizar os dados no Power BI e dar acesso a outras pessoas.",
+      text: "Tudo isso, mais editar os dados do relatório, trocar a miniatura, atualizar os dados, ver o histórico de atualização e dar acesso a outras pessoas.",
     },
+    { name: "Administrador", text: "Tudo do Gerenciar, mais a segurança por linha dos dados e o acesso ao modelo semântico. Vale para todos os relatórios que usam o mesmo modelo." },
     { name: "Pela coleção", text: "Sem acesso direto neste relatório: vale só o que a coleção dele já dá." },
     { name: "Personalizar", text: "Escolhe item por item, quando nenhum nível pronto serve." },
   ],

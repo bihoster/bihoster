@@ -29,7 +29,6 @@ const ManageUsers = lazy(() => import("./pages/ManageUsers"));
 const Collections = lazy(() => import("./pages/Collections"));
 const Subscriptions = lazy(() => import("./pages/Subscriptions"));
 const Alerts = lazy(() => import("./pages/Alerts"));
-const Reports = lazy(() => import("./pages/Reports"));
 const Account = lazy(() => import("./pages/Account"));
 const Audit = lazy(() => import("./pages/Audit"));
 const ChatPage = lazy(() => import("./pages/ChatPage"));
@@ -125,9 +124,9 @@ function RoutedContent() {
             <Route path="collections" element={<Collections />} />
             <Route path="subscriptions" element={<Subscriptions />} />
             <Route path="alerts" element={<Alerts />} />
-            <Route path="catalog" element={<Reports />} />
+            <Route path="catalog" element={<Navigate to="/" replace />} />
             <Route path="services" element={<Services />} />
-            <Route path="report-access" element={<Navigate to="/catalog" replace />} />
+            <Route path="report-access" element={<Navigate to="/" replace />} />
             <Route path="tv" element={<Tvs />} />
             <Route path="tv/:tvId" element={<TvEditor />} />
             <Route path="users" element={<ManageUsers />} />

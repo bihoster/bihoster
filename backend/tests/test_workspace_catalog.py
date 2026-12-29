@@ -259,7 +259,7 @@ class TestPainel:
         assert entradas[("user", "Ana")]["preset"] == "personalizado" and entradas[("user", "Ana")]["origins"] == [{"kind": "direct", "label": "Direto"}]
         assert entradas[("group", "Diretoria")]["origins"] == [{"kind": "folder", "label": "Financeiro"}]
         assert entradas[("group", "Diretoria")]["effective"] == ["relatorio.ver"] and entradas[("group", "Diretoria")]["permissions"] == []
-        assert [p["key"] for p in dados["presets"]] == ["ver", "exportar", "gerenciar"]
+        assert [p["key"] for p in dados["presets"]] == ["ver", "exportar", "gerenciar", "administrar"]
         assert dados["can_manage"] is True
 
     def test_a_origem_herdada_vem_da_pasta_de_cima(self, client, db_session, cena):

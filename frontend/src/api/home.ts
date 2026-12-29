@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { CatalogItem } from "./workspaceCatalog";
 
 /** Um relatorio da tela inicial. A colecao e uma coleção que a pessoa acessa e e por ela que o relatorio se abre. */
 export interface HomeReportEntry {
@@ -14,6 +15,37 @@ export interface HomeReportEntry {
   pending?: boolean;
   /** Falso para quem so o ve pelo catalogo de relatorios: administra, mas nao abre */
   can_open?: boolean;
+  /** Continua só no catálogo (Raiz) */
+  in_root?: boolean;
+  /** Sumiu do Power BI na última sincronização */
+  missing?: boolean;
+  dataset_id?: number | null;
+  dataset_name?: string | null;
+  can_share?: boolean;
+  can_folders?: boolean;
+  can_security?: boolean;
+  can_refresh?: boolean;
+  can_history?: boolean;
+}
+
+export interface AboutItem {
+  item: CatalogItem;
+  connection_name: string | null;
+  last_refresh_at: string | null;
+  next_refresh_at: string | null;
+  last_refresh_status: string | null;
+  show_access: boolean;
+}
+
+export async function getAbout(reportId: number): Promise<AboutItem> {
+  const { data } = await api.get(`/home/about/report/${reportId}`);
+  return data;
+}
+
+/** Contas do Power BI que a pessoa pode sincronizar */
+export async function listSyncConnections(): Promise<{ id: number; name: string }[]> {
+  const { data } = await api.get("/home/sync-connections");
+  return data;
 }
 
 export async function recordCollectionView(workspaceId: number): Promise<void> {

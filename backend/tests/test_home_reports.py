@@ -400,21 +400,6 @@ def test_favorito_importado_aparece_para_o_administrador(client, db_session):
     assert [r["id"] for r in client.get("/favorites/", headers=admin).json()] == [report_id]
 
 
-def test_modelos_da_tela_inicial_so_para_quem_tem_permissao(client, db_session):
-    admin, _ = _register_and_login(client)
-    connection = _connection(client, admin)
-    for i in range(3):
-        _imported_report(db_session, connection, f"R{i}", f"pbi-{i}", dataset=f"modelo-{i}")
-    outro, _ = _register_and_login(client, "outro@example.com")
-
-    modelos = client.get("/home/datasets", headers=admin)
-
-    assert modelos.status_code == 200, modelos.text
-    assert [(m["kind"], m["reports_count"], m["can"]["refresh"]) for m in modelos.json()] == [("dataset", 1, True)] * 3
-    assert client.get("/home/datasets", headers=outro).json() == []
-    assert client.get("/home/datasets").status_code == 401
-
-
 def test_quem_tem_o_catalogo_ve_todos_mas_so_abre_o_que_pode(client, db_session):
     admin, _ = _register_and_login(client)
     connection = _connection(client, admin)
@@ -437,3 +422,123 @@ def test_quem_tem_o_catalogo_ve_todos_mas_so_abre_o_que_pode(client, db_session)
     ]
     # O que ela nao abre fica fora das abas de destaque
     assert [r["name"] for r in client.get("/home/recommended", headers=outro).json()] == ["Vendas"]
+
+
+def _sem_power_bi(monkeypatch):
+    monkeypatch.setattr(
+        "app.core.powerbi.get_refresh_info",
+        lambda *args: {"last_refresh": "2026-01-02T10:00:00Z", "next_refresh": "2026-01-03T10:00:00+00:00", "last_status": "Completed"},
+    )
+
+
+def test_o_cartao_diz_o_modelo_e_o_que_a_pessoa_pode_fazer(client, db_session):
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    _imported_report(db_session, connection, "Importado", "pbi-importado", dataset="modelo-1")
+
+    [card] = client.get("/home/reports", headers=admin).json()
+
+    assert card["in_root"] and card["dataset_id"] and card["dataset_name"]
+    assert all(card[k] for k in ("can_share", "can_folders", "can_security", "can_refresh", "can_history"))
+
+
+def test_sobre_traz_a_atualizacao_e_o_modelo(client, db_session, monkeypatch):
+    _sem_power_bi(monkeypatch)
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    report_id = _imported_report(db_session, connection, "Importado", "pbi-importado", dataset="modelo-sobre")
+
+    about = client.get(f"/home/about/report/{report_id}", headers=admin)
+
+    assert about.status_code == 200, about.text
+    about = about.json()
+    assert about["connection_name"] == "Conta" and about["last_refresh_status"] == "Completed"
+    assert about["next_refresh_at"] and about["show_access"]
+    assert about["item"]["dataset_name"]
+
+
+def test_sobre_de_quem_so_ve_nao_mostra_quem_tem_acesso_e_o_resto_e_negado(client, db_session, monkeypatch):
+    _sem_power_bi(monkeypatch)
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    vendas = _report(client, admin, _workspace(client, admin, "Comercial"), connection, "Vendas")
+    importado = _imported_report(db_session, connection, "Importado", "pbi-importado", dataset="modelo-negado")
+    outro, _ = _register_and_login(client, "outro@example.com")
+
+    about = client.get(f"/home/about/report/{vendas['id']}", headers=outro).json()
+
+    assert about["show_access"] is False and about["item"]["access"] == {"count": 0, "people": []}
+    assert client.get(f"/home/about/report/{importado}", headers=outro).status_code == 404
+
+
+def test_contas_para_sincronizar_so_para_quem_pode(client):
+    admin, _ = _register_and_login(client)
+    _connection(client, admin)
+    outro, _ = _register_and_login(client, "outro@example.com")
+
+    assert [c["name"] for c in client.get("/home/sync-connections", headers=admin).json()] == ["Conta"]
+    assert client.get("/home/sync-connections", headers=outro).json() == []
+
+
+def test_pagina_de_capa_e_gravada_vai_para_o_embed_e_pode_voltar_ao_padrao(client):
+    admin, _ = _register_and_login(client)
+    ws = _workspace(client, admin, "Comercial")
+    report = _report(client, admin, ws, _connection(client, admin), "Vendas")
+    url = f"/workspaces/{ws['id']}/reports/{report['id']}"
+    assert report["cover_page"] is None
+
+    assert client.put(url, json={"cover_page": "ReportSection2"}, headers=admin).json()["cover_page"] == "ReportSection2"
+    assert client.put(url, json={"name": "Vendas 2"}, headers=admin).json()["cover_page"] == "ReportSection2"
+    assert client.put(url, json={"cover_page": None}, headers=admin).json()["cover_page"] is None
+
+
+def test_o_nivel_no_relatorio_vale_no_modelo_dele_e_sai_junto(client):
+    admin, _ = _register_and_login(client)
+    ws = _workspace(client, admin, "Comercial")
+    conn = _connection(client, admin)
+    report = client.post(
+        f"/workspaces/{ws['id']}/reports",
+        json={"name": "Vendas", "powerbi_connection_id": conn["id"], "pbi_workspace_id": "w1", "pbi_report_id": "r1", "pbi_dataset_id": "d1"},
+        headers=admin,
+    ).json()
+    ana, ana_id = _register_and_login(client, "ana@example.com")
+
+    def card(preset):
+        url = f"/access-panel/report/{report['id']}/user/{ana_id}"
+        assert client.put(url, json={"preset": preset} if preset else {"permissions": []}, headers=admin).status_code == 200
+        found = client.get("/home/reports", headers=ana).json()
+        return found[0] if found else None
+
+    ver = card("ver")
+    assert (ver["can_refresh"], ver["can_history"]) == (False, False)
+    gerenciar = card("gerenciar")
+    assert (gerenciar["can_refresh"], gerenciar["can_history"], gerenciar["can_security"]) == (True, True, False)
+    administrar = card("administrar")
+    assert (administrar["can_refresh"], administrar["can_history"], administrar["can_security"]) == (True, True, True)
+    # Quem tem poder sobre o modelo nao aponta o relatorio para outro
+    url = f"/workspaces/{ws['id']}/reports/{report['id']}"
+    assert client.put(url, json={"pbi_dataset_id": "outro"}, headers=ana).status_code == 403
+    assert client.put(url, json={"name": "Vendas 2"}, headers=ana).status_code == 200
+    # Sem o acesso direto sobra so o que a colecao da (ver): o poder sobre o modelo sai junto
+    sem = card(None)
+    assert (sem["can_refresh"], sem["can_history"], sem["can_security"]) == (False, False, False)
+
+
+def test_avisa_por_email_so_quem_acabou_de_receber_o_acesso(client, monkeypatch):
+    from app.core import account_emails
+
+    enviados = []
+    monkeypatch.setattr(account_emails, "send_shared_email", lambda *args: enviados.append(args[2]))
+    admin, _ = _register_and_login(client)
+    ws = _workspace(client, admin, "Comercial")
+    report = _report(client, admin, ws, _connection(client, admin), "Vendas")
+    _, ana_id = _register_and_login(client, "ana@example.com")
+    url = f"/access-panel/report/{report['id']}/user/{ana_id}"
+
+    assert client.put(url, json={"preset": "ver"}, headers=admin).json().get("notified") is None
+    client.put(url, json={"permissions": []}, headers=admin)
+    assert enviados == []
+    assert client.put(url, json={"preset": "ver", "notify": True}, headers=admin).json()["notified"] is True
+    # Mudar o nivel depois nao manda outro
+    client.put(url, json={"preset": "exportar", "notify": True}, headers=admin)
+    assert enviados == ["ana@example.com"]

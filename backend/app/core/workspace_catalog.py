@@ -176,6 +176,7 @@ def list_items(
     pending_only: bool = False,
     page: int = 1,
     page_size: int | None = 25,
+    only_id: int | None = None,
 ) -> dict:
     """Relatorios e modelos de um workspace (ou de todos), numa lista so, paginada no servidor. Sem `page_size`, vem tudo."""
     if page_size is not None:
@@ -194,6 +195,8 @@ def list_items(
             query = query.filter(Report.powerbi_connection_id == connection_id)
         if workspace_id:
             query = query.filter(Report.pbi_workspace_id == workspace_id)
+        if only_id is not None:
+            query = query.filter(Report.id == only_id)
         for report in query.all():
             if needle and needle not in report.name.lower():
                 continue
@@ -209,6 +212,8 @@ def list_items(
             query = query.filter(PbiDataset.connection_id == connection_id)
         if workspace_id:
             query = query.filter(PbiDataset.pbi_workspace_id == workspace_id)
+        if only_id is not None:
+            query = query.filter(PbiDataset.id == only_id)
         for dataset in query.all():
             if needle and needle not in dataset.name.lower():
                 continue

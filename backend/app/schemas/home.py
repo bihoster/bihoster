@@ -19,3 +19,15 @@ class HomeReportEntry(BaseModel):
     pending: bool = False
     # Falso para quem so o ve pelo catalogo de relatorios
     can_open: bool = True
+    # Continua so na Raiz (importado e sem coleção)
+    in_root: bool = False
+    # Sumiu do tenant na ultima sincronizacao
+    missing: bool = False
+    # O modelo do relatorio e o que a pessoa pode fazer, para o menu de tres pontinhos
+    dataset_id: Optional[int] = None
+    dataset_name: Optional[str] = None
+    can_share: bool = False
+    can_folders: bool = False
+    can_security: bool = False
+    can_refresh: bool = False
+    can_history: bool = False

@@ -169,6 +169,7 @@ def _generate_embed_config(
         access_token=token_response["token"],
         page_name=report.pbi_page_name,
         page_names=report.pbi_page_names,
+        cover_page=report.cover_page,
         expires_at=expires_at,
         show_filter_pane=bool(report.show_filter_pane),
         show_page_nav=bool(report.show_page_nav),

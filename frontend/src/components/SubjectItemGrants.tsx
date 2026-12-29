@@ -302,7 +302,7 @@ function PersonVision({ userId }: { userId: number }) {
 }
 
 /** Relatórios e modelos que uma pessoa ou um grupo recebeu DIRETO, com preset e "Personalizar", mais (nas pessoas) o que ela vê e
- * por quê. É a mesma fonte do painel "Gerenciar permissões" do módulo Relatórios: mudar aqui muda lá. Cada mudança grava na hora e dá
+ * por quê. É a mesma fonte do painel "Gerenciar permissões" do Início: mudar aqui muda lá. Cada mudança grava na hora e dá
  * para desfazer. */
 export default function SubjectItemGrants({ subjectKind, subjectId, readOnly = false }: { subjectKind: SubjectKind; subjectId: number; readOnly?: boolean }) {
   const [undo, setUndo] = useState<Undo | null>(null);

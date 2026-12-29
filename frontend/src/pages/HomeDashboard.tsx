@@ -7,24 +7,24 @@ import type { SharedReport } from "../api/reportAccess";
 import { useWorkspace } from "../context/WorkspaceContext";
 import ReportEntryList from "../components/ReportEntryList";
 import HomeReportMenu, { type HomeReportAction } from "../components/HomeReportMenu";
-import PermissionsPanel from "../components/reports/PermissionsPanel";
+import HomeAccessPanel from "../components/HomeAccessPanel";
+import { BulkShareModal, FoldersModal, HistoryModal, type SelectedItem } from "../components/reports/ReportsModals";
+import DatasetSecurityModal from "../components/DatasetSecurityModal";
+import CatalogSyncModal from "../components/CatalogSyncModal";
+import ItemAboutModal, { type AboutTab } from "../components/ItemAboutModal";
+import * as catalogApi from "../api/workspaceCatalog";
 import NewReportForm from "../components/NewReportForm";
-import SendReportEmailModal from "../components/SendReportEmailModal";
 import ThumbnailPickerModal from "../components/ThumbnailPickerModal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import * as reportsApi from "../api/reports";
 import type { Report } from "../api/reports";
-import * as emailApi from "../api/emailSettings";
 import { extractErrorMessage } from "../api/client";
-import { useAccess } from "../context/AccessContext";
-import { useAuth } from "../context/AuthContext";
 import ViewModeToggle, { type ViewMode } from "../components/ViewModeToggle";
 import { SkeletonList } from "../components/Skeleton";
 import { useToast } from "../context/ToastContext";
 import { useFavorites } from "../context/FavoritesContext";
 import { useUrlTab } from "../hooks/useUrlTab";
-import ListFilter from "../components/ListFilter";
-import { filterByName } from "../utils/filterByName";
+import KebabMenu from "../components/KebabMenu";
 import { safeStorage } from "../utils/safeStorage";
 
 type Tab = "reports" | "recommended" | "recent" | "favorites" | "shared";
@@ -59,14 +59,19 @@ export default function HomeDashboard() {
   const { favorites, favoriteIds, toggleFavorite } = useFavorites();
   const [loading, setLoading] = useState(true);
 
-  const [reportFilter, setReportFilter] = useState("");
-  const visibleReports = filterByName(reports, reportFilter, (r) => r.name);
+  const [syncConnections, setSyncConnections] = useState<{ id: number; name: string }[]>([]);
+  const [syncing, setSyncing] = useState<{ id: number; name: string } | null>(null);
+  // Chaves "report:1" marcadas; nulo = fora do modo de selecao
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [about, setAbout] = useState<HomeReportEntry | null>(null);
+  const [aboutTab, setAboutTab] = useState<AboutTab>("general");
+  const [security, setSecurity] = useState<{ id: number; name: string } | null>(null);
+  const [history, setHistory] = useState<{ id: number; name: string } | null>(null);
+  const [folderItems, setFolderItems] = useState<SelectedItem[] | null>(null);
+  const [shareItems, setShareItems] = useState<SelectedItem[] | null>(null);
+
   const { showToast } = useToast();
-  const access = useAccess();
-  const { user } = useAuth();
-  const [emailConfigured, setEmailConfigured] = useState(false);
   const [editingReport, setEditingReport] = useState<Report | null>(null);
-  const [emailingReport, setEmailingReport] = useState<Report | null>(null);
   const [thumbnailReport, setThumbnailReport] = useState<Report | null>(null);
   const [accessEntry, setAccessEntry] = useState<HomeReportEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<HomeReportEntry | null>(null);
@@ -119,9 +124,19 @@ export default function HomeDashboard() {
       });
   }
 
+  function reloadAll() {
+    loadLists();
+  }
+
   useEffect(() => {
     let cancelled = false;
     loadLists(() => cancelled);
+    homeApi
+      .listSyncConnections()
+      .then((list) => {
+        if (!cancelled) setSyncConnections(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
     // Falhar aqui nao atrapalha a tela inicial: a aba so aparece quando ha relatorios compartilhados
     reportAccessApi
       .listSharedWithMe()
@@ -129,15 +144,6 @@ export default function HomeDashboard() {
         if (!cancelled) setShared(Array.isArray(list) ? list : []);
       })
       .catch(() => {});
-    // O envio por e-mail so aparece com o servidor de e-mail configurado; consulta uma vez, e so para quem pode exportar
-    if (access.canInAny("relatorio.exportar")) {
-      emailApi
-        .getEmailStatus()
-        .then((status) => {
-          if (!cancelled) setEmailConfigured(status.configured);
-        })
-        .catch(() => {});
-    }
     return () => {
       cancelled = true;
     };
@@ -145,19 +151,40 @@ export default function HomeDashboard() {
   }, []);
 
   // Editar, enviar e trocar a miniatura precisam do relatorio completo, que a lista da tela inicial nao traz
-  async function startWithFullReport(entry: HomeReportEntry, kind: "edit" | "email" | "thumbnail") {
+  async function startWithFullReport(entry: HomeReportEntry, kind: "edit" | "thumbnail") {
     try {
       const full = await reportsApi.getReport(entry.collection_id, entry.id);
       if (kind === "edit") setEditingReport(full);
-      else if (kind === "email") setEmailingReport(full);
       else setThumbnailReport(full);
     } catch (err) {
       showToast(extractErrorMessage(err) || "Não foi possível abrir o relatório.", "error");
     }
   }
 
+  const asSelected = (entry: HomeReportEntry): SelectedItem => ({
+    kind: "report",
+    id: entry.id,
+    name: entry.name,
+    in_root: entry.in_root ?? false,
+    collection_id: entry.collection_id,
+  });
+
+  async function refreshDataset(datasetId: number) {
+    try {
+      await catalogApi.refreshDataset(datasetId);
+      showToast("Atualização pedida ao Power BI.");
+    } catch (err) {
+      showToast(extractErrorMessage(err) || "Não foi possível pedir a atualização.", "error");
+    }
+  }
+
   function handleAction(action: HomeReportAction, entry: HomeReportEntry) {
-    if (action === "favorite") toggleFavorite(entry.id);
+    if (action === "about") {
+      setAboutTab("general");
+      setAbout(entry);
+    }
+    else if (action === "folders") setFolderItems([asSelected(entry)]);
+    else if (action === "favorite") toggleFavorite(entry.id);
     else if (action === "access") setAccessEntry(entry);
     else if (action === "delete") setDeletingEntry(entry);
     else startWithFullReport(entry, action);
@@ -176,16 +203,45 @@ export default function HomeDashboard() {
     }
   }
 
+  // O que se faz com os dados do relatorio, dentro do Sobre
+  function aboutActions(entry: HomeReportEntry) {
+    const id = entry.dataset_id;
+    if (id == null) return {};
+    const model = { id, name: entry.dataset_name ?? entry.name };
+    return {
+      onRefresh: entry.can_refresh ? () => void refreshDataset(id) : undefined,
+      onHistory: entry.can_history ? () => setHistory(model) : undefined,
+      onSecurity: entry.can_security ? () => setSecurity(model) : undefined,
+    };
+  }
+
   function renderMenu(entry: HomeReportEntry) {
     return (
       <HomeReportMenu
         entry={entry}
         isFavorite={favoriteIds.has(entry.id)}
-        emailConfigured={emailConfigured}
         onAction={handleAction}
       />
     );
   }
+
+  // Recentes, Recomendado e Favoritos usam os dados completos da lista principal, quando o relatorio esta nela
+  const full = (list: HomeReportEntry[]) => list.map((entry) => ({ ...reports.find((r) => r.id === entry.id), ...entry }));
+
+  function toggleSelected(key: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  const chosenReports = reports.filter((r) => selected?.has(`report:${r.id}`));
+  const chosen: SelectedItem[] = chosenReports.map(asSelected);
+  const canBulkShare = chosenReports.length > 0 && chosenReports.every((r) => r.can_share);
+  const canBulkFolders = chosenReports.length > 0 && chosenReports.every((r) => r.can_folders);
+  const canSelect = reports.some((r) => r.can_share || r.can_folders);
 
   function openReport(entry: { id: number; collection_id: number }) {
     navigate(`/collection/${entry.collection_id}/report/${entry.id}`);
@@ -193,8 +249,8 @@ export default function HomeDashboard() {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div className="settings-tabs">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <div className="settings-tabs" style={{ maxWidth: "100%", overflowX: "auto", overflowY: "hidden" }}>
           {TABS.filter((t) => t.key !== "shared" || shared.length > 0).map((t) => (
             <button
               key={t.key}
@@ -208,7 +264,27 @@ export default function HomeDashboard() {
             </button>
           ))}
         </div>
-        <ViewModeToggle viewMode={viewMode} onChange={changeViewMode} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <ViewModeToggle viewMode={viewMode} onChange={changeViewMode} />
+          {(syncConnections.length > 0 || (canSelect && tab === "reports")) && (
+            <KebabMenu flip>
+              {(close) => (
+                <>
+                  {syncConnections.map((connection) => (
+                    <button key={connection.id} className="kebab-menu-item" onClick={() => { close(); setSyncing(connection); }}>
+                      {syncConnections.length === 1 ? "Sincronizar" : `Sincronizar ${connection.name}`}
+                    </button>
+                  ))}
+                  {canSelect && tab === "reports" && (
+                    <button className="kebab-menu-item" onClick={() => { close(); setSelected(selected ? null : new Set()); }}>
+                      {selected ? "Cancelar seleção" : "Selecionar"}
+                    </button>
+                  )}
+                </>
+              )}
+            </KebabMenu>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -223,28 +299,21 @@ export default function HomeDashboard() {
               {reports.length === 0 ? (
                 <p style={{ color: "var(--color-text-muted)" }}>Nenhum relatório disponível.</p>
               ) : (
-                <>
-                  <ListFilter
-                    value={reportFilter}
-                    onChange={setReportFilter}
-                    total={reports.length}
-                    resultCount={visibleReports.length}
-                  />
-                  <ReportEntryList
-                    entries={visibleReports}
-                    emptyMessage={`Nenhum relatório encontrado para "${reportFilter.trim()}".`}
-                    viewMode={viewMode}
-                    onOpen={openReport}
-                    renderMenu={renderMenu}
-                  />
-                </>
+                <ReportEntryList
+                  entries={reports}
+                  emptyMessage="Nenhum relatório disponível."
+                  viewMode={viewMode}
+                  onOpen={openReport}
+                  renderMenu={renderMenu}
+                  selection={selected ? { has: (key) => selected.has(key), toggle: toggleSelected } : undefined}
+                />
               )}
             </div>
           )}
 
           {tab === "recommended" && (
             <ReportEntryList
-              entries={recommended}
+              entries={full(recommended)}
               emptyMessage="Nenhuma recomendação no momento."
               viewMode={viewMode}
               onOpen={openReport}
@@ -254,7 +323,7 @@ export default function HomeDashboard() {
 
           {tab === "recent" && (
             <ReportEntryList
-              entries={recent}
+              entries={full(recent)}
               emptyMessage="Você ainda não abriu nenhum relatório."
               viewMode={viewMode}
               onOpen={openReport}
@@ -264,7 +333,7 @@ export default function HomeDashboard() {
 
           {tab === "favorites" && (
             <ReportEntryList
-              entries={favoriteEntries}
+              entries={full(favoriteEntries)}
               emptyMessage="Você ainda não favoritou nenhum relatório."
               viewMode={viewMode}
               onOpen={openReport}
@@ -299,6 +368,7 @@ export default function HomeDashboard() {
         <NewReportForm
           key={editingReport.id}
           editingReport={editingReport}
+          workspaceId={editingReport.collection_id}
           onCreated={() => {
             loadLists();
             showToast("Relatório atualizado.");
@@ -307,15 +377,6 @@ export default function HomeDashboard() {
         />
       )}
 
-      {emailingReport && (
-        <SendReportEmailModal
-          key={emailingReport.id}
-          report={emailingReport}
-          workspaceId={emailingReport.collection_id}
-          defaultEmail={user?.email ?? ""}
-          onClose={() => setEmailingReport(null)}
-        />
-      )}
 
       {thumbnailReport && (
         <ThumbnailPickerModal
@@ -332,7 +393,44 @@ export default function HomeDashboard() {
       )}
 
       {accessEntry && (
-        <PermissionsPanel kind="report" itemId={accessEntry.id} itemName={accessEntry.name} onClose={() => setAccessEntry(null)} />
+        <HomeAccessPanel
+          entry={accessEntry}
+          sharedWith={accessEntry.dataset_id == null ? [] : reports.filter((r) => r.dataset_id === accessEntry.dataset_id && r.id !== accessEntry.id).map((r) => r.name)}
+          onClose={() => setAccessEntry(null)}
+          onChanged={reloadAll}
+        />
+      )}
+
+      {tab === "reports" && selected && (
+        <div className="rpt-bulk" role="region" aria-label="Ações em lote">
+          <strong>{chosen.length} {chosen.length === 1 ? "selecionado" : "selecionados"}</strong>
+          {canBulkShare && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShareItems(chosen)}>Compartilhar</button>}
+          {canBulkFolders && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFolderItems(chosen)}>Coleções</button>}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(null)}>Cancelar</button>
+        </div>
+      )}
+
+      {/* Histórico e segurança abrem no lugar do Sobre; ao fechar, ele volta (já com os dados novos) */}
+      {about && !security && !history && (
+        <ItemAboutModal
+          itemId={about.id}
+          name={about.name}
+          onClose={() => setAbout(null)}
+          initialTab={aboutTab}
+          onTabChange={setAboutTab}
+          {...aboutActions(about)}
+        />
+      )}
+      {security && <DatasetSecurityModal datasetId={security.id} datasetName={security.name} onClose={() => setSecurity(null)} onSaved={reloadAll} />}
+      {history && <HistoryModal datasetId={history.id} name={history.name} onClose={() => setHistory(null)} />}
+      {folderItems && <FoldersModal reports={folderItems} onClose={() => setFolderItems(null)} onDone={() => { setSelected(null); reloadAll(); }} />}
+      {shareItems && <BulkShareModal items={shareItems} onClose={() => setShareItems(null)} onDone={() => { setSelected(null); reloadAll(); }} />}
+      {syncing && (
+        <CatalogSyncModal
+          connection={{ id: syncing.id, name: syncing.name, tenant_id: "", client_id: "", client_secret_configured: true }}
+          onClose={() => setSyncing(null)}
+          onFinished={reloadAll}
+        />
       )}
 
       {deletingEntry && (

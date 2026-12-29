@@ -50,6 +50,7 @@ class ReportCreate(BaseModel):
     # Legado (uma aba so): continua aceito, vira uma lista de 1 item. Se mandar as duas, vale a lista.
     pbi_page_name: Optional[str] = Field(default=None, max_length=100)
     pbi_page_names: Optional[PageNames] = None
+    cover_page: Optional[str] = Field(default=None, max_length=100)
     display_type: DisplayType = "relatorio"
     show_filter_pane: bool = False
     show_page_nav: bool = False
@@ -71,6 +72,8 @@ class ReportUpdate(BaseModel):
     # especifica". pbi_page_name e o formato legado de uma aba so; se mandar as duas, vale a lista.
     pbi_page_name: Optional[str] = Field(default=None, max_length=100)
     pbi_page_names: Optional[PageNames] = None
+    # Null explicito volta para a primeira pagina
+    cover_page: Optional[str] = Field(default=None, max_length=100)
     display_type: Optional[DisplayType] = None
     show_filter_pane: Optional[bool] = None
     show_page_nav: Optional[bool] = None
@@ -104,6 +107,7 @@ class ReportOut(BaseModel):
     # Primeira aba escolhida (legado, pra clientes antigos); a lista completa vem em pbi_page_names
     pbi_page_name: Optional[str]
     pbi_page_names: list[str] = []
+    cover_page: Optional[str] = None
     display_type: DisplayType
     # NULL no banco (registros anteriores a esta coluna) vira False -- mesmo padrao do settings.
     show_filter_pane: bool = False

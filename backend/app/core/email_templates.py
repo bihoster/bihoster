@@ -98,6 +98,23 @@ CATALOG: dict[str, TemplateDef] = {
             button="Criar a minha conta",
         ),
         TemplateDef(
+            key="shared",
+            label="Acesso a um relatório",
+            description="Enviado a quem recebe acesso a um relatório, quando quem deu o acesso marca para avisar. O botão abre o relatório. Nada vai em anexo.",
+            variables=(
+                _GREETING,
+                _COMPANY,
+                Variable("quem", "Nome de quem deu o acesso", "João Pedro"),
+                Variable("relatorio", "Nome do relatório", "Vendas do mês"),
+            ),
+            subject="Você recebeu acesso a um relatório - {empresa}",
+            body=(
+                "{saudacao}\n\n"
+                "{quem} deu a você acesso ao relatório {relatorio} no {empresa}. Para abrir, use o botão abaixo."
+            ),
+            button="Abrir o relatório",
+        ),
+        TemplateDef(
             key="reset",
             label="Redefinição de senha",
             description="Enviado quando alguém pede o link para a pessoa criar uma senha nova. O botão leva para criar a senha.",

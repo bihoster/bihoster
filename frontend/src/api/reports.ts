@@ -17,6 +17,8 @@ export interface Report {
   show_filter_pane: boolean;
   show_page_nav: boolean;
   show_visual_header: boolean;
+  /** Página que abre ao clicar e que vira a miniatura; nula = a primeira */
+  cover_page?: string | null;
   thumbnail_url?: string | null;
 }
 
@@ -33,6 +35,7 @@ export interface ReportInput {
   pbi_report_id: string;
   pbi_dataset_id?: string | null;
   pbi_page_names?: string[];
+  cover_page?: string | null;
   display_type?: DisplayType;
   show_filter_pane?: boolean;
   show_page_nav?: boolean;
@@ -70,6 +73,8 @@ export interface EmbedConfig {
   page_name: string | null;
   /** Abas escolhidas pra exibir; ausente em backend de versao antiga. Vazia = relatorio inteiro. */
   page_names?: string[];
+  /** Página que abre primeiro; nula = a primeira */
+  cover_page?: string | null;
   /** Quando o embed token expira (ISO UTC com Z); null se o backend for de uma versao antiga */
   expires_at?: string | null;
   show_filter_pane: boolean;

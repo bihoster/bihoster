@@ -36,25 +36,6 @@ EMAIL, PASSWORD = "demo@example.com", "DemoSenha123"
 WIDTH = 1000
 
 
-def _open_workspace(page):
-    page.goto(WEB + "/catalog")
-    page.wait_for_timeout(1200)
-    page.get_by_text("Workspace demo-wor").first.click()
-    page.wait_for_timeout(2200)
-
-
-def _open_report_panel(page):
-    _open_workspace(page)
-    page.locator("tr", has_text="Vendas por região").first.get_by_role("button", name="Compartilhar").click()
-    page.wait_for_timeout(1800)
-
-
-def _open_models_tab(page):
-    _open_workspace(page)
-    page.get_by_role("button", name="Modelos semânticos").click()
-    page.wait_for_timeout(1000)
-
-
 def _open_admin(page, tab):
     page.goto(WEB + "/settings")
     page.wait_for_timeout(1500)
@@ -63,43 +44,11 @@ def _open_admin(page, tab):
     page.wait_for_timeout(1200)
 
 
-def shot_workspaces(page):
-    page.goto(WEB + "/catalog")
-    page.wait_for_timeout(1800)
-
-
-def shot_reports_list(page):
-    _open_workspace(page)
-
-
-def shot_report_permissions(page):
-    _open_report_panel(page)
-
-
-def shot_report_schedule(page):
-    _open_report_panel(page)
-    page.get_by_text("Horário de acesso do relatório").first.click()
-    page.wait_for_timeout(1200)
-
-
 def shot_folders(page):
     page.goto(WEB + "/")
     page.wait_for_timeout(1500)
     page.get_by_text("Comercial", exact=True).first.click()
     page.wait_for_timeout(2500)
-
-
-def shot_models_with_roles(page):
-    _open_models_tab(page)
-
-
-def shot_dataset_security(page):
-    _open_models_tab(page)
-    page.locator("tr", has_text="ds-venda").first.locator("button").last.click()
-    page.wait_for_timeout(500)
-    # O menu do ultimo item abre perto do rodape e o clique normal acha o botao fora da tela
-    page.locator(".kebab-menu-item", has_text="Segurança dos dados").first.evaluate("el => el.click()")
-    page.wait_for_timeout(1800)
 
 
 def shot_power_bi_account(page):
@@ -142,22 +91,11 @@ def shot_title_icons(page):
     page.wait_for_timeout(2000)
 
 
-def shot_titles_standard(page):
-    page.goto(WEB + "/catalog")
-    page.wait_for_timeout(2500)
-
-
 def shot_paged_audit(page):
     page.goto(WEB + "/audit")
     page.wait_for_timeout(2500)
     page.get_by_label("Linhas por página").select_option("10")
     page.wait_for_timeout(1500)
-
-
-def shot_paged_reports(page):
-    _open_workspace(page)
-    page.get_by_label("Linhas por página").scroll_into_view_if_needed()
-    page.wait_for_timeout(600)
 
 
 def shot_ai_usage(page):
@@ -177,10 +115,6 @@ def shot_sync_window(page):
 def shot_home_accents(page):
     page.goto(WEB + "/")
     page.wait_for_timeout(2500)
-
-
-def shot_report_collections(page):
-    _open_workspace(page)
 
 
 def shot_admin_icons(page):
@@ -653,23 +587,73 @@ def shot_alert_change(page):
     page.wait_for_timeout(600)
 
 
+def _make_unpublished():
+    """Deixa um relatorio so no catalogo, como um recem-sincronizado sem acesso dado a ninguem (selo Novo)."""
+    token = _admin_token()
+    card = next(r for r in _api("GET", "/home/reports", token=token) if r["name"] == "SLA e logística")
+    if not card["in_root"]:
+        _api("PUT", f"/workspaces/{card['collection_id']}/reports/{card['id']}/folders", {"collection_ids": []}, token)
+
+
+def shot_home_everything(page):
+    _make_unpublished()
+    page.goto(WEB + "/")
+    page.wait_for_selector(".report-icon-card")
+    page.wait_for_timeout(2000)
+
+
+def _open_menu_of(page, name):
+    shot_home_everything(page)
+    page.locator(".report-icon-card", has_text=name).first.get_by_role("button", name="Mais opções").click()
+    page.wait_for_timeout(500)
+
+
+def shot_home_full_menu(page):
+    _open_menu_of(page, "Vendas por região")
+
+
+def shot_home_about(page):
+    _open_menu_of(page, "Vendas por região")
+    page.locator(".kebab-menu-item", has_text="Sobre").first.evaluate("el => el.click()")
+    page.get_by_role("tab", name="Atualização").click()
+    page.get_by_role("dialog").get_by_text("Próxima atualização").wait_for()
+    page.wait_for_timeout(800)
+
+
+def shot_home_toolbar_menu(page):
+    shot_home_everything(page)
+    page.locator(".kebab-menu").first.get_by_role("button", name="Mais opções").click()
+    page.wait_for_timeout(500)
+
+
+def shot_home_cover_page(page):
+    _open_menu_of(page, "Vendas por região")
+    page.get_by_role("button", name="Editar", exact=True).click()
+    page.get_by_label("Página de capa").wait_for()
+    page.wait_for_timeout(2000)
+    page.get_by_label("Página de capa").scroll_into_view_if_needed()
+    page.wait_for_timeout(600)
+
+
+def shot_home_select(page):
+    shot_home_everything(page)
+    page.locator(".kebab-menu").first.get_by_role("button", name="Mais opções").click()
+    page.get_by_role("button", name="Selecionar", exact=True).click()
+    for name in ("Fluxo de caixa", "Funil comercial"):
+        page.locator(".report-icon-card", has_text=name).first.click()
+    page.wait_for_timeout(600)
+
+
 # (nome do arquivo, versao, largura e altura da tela, funcao que chega na tela)
 SHOTS = [
-    ("relatorios-workspaces", "1.47.0", (1280, 720), shot_workspaces),
-    ("permissoes-do-relatorio", "1.48.0", (1280, 860), shot_report_permissions),
     ("pastas-na-colecao", "1.49.0", (1280, 720), shot_folders),
-    ("modelos-com-funcoes-de-rls", "1.50.0", (1280, 720), shot_models_with_roles),
-    ("seguranca-do-modelo", "1.50.0", (1280, 720), shot_dataset_security),
-    ("relatorios-lista", "1.51.0", (1280, 720), shot_reports_list),
     ("conta-power-bi", "1.52.0", (1280, 940), shot_power_bi_account),
     ("permissoes-da-conta", "1.52.0", (1280, 940), shot_account_permissions),
-    ("horario-do-relatorio", "1.53.0", (1280, 960), shot_report_schedule),
     ("cache-e-capacidade", "1.54.0", (1280, 720), shot_cache_capacity),
     ("aberturas-por-hora", "1.54.0", (1280, 720), shot_openings_by_hour),
     ("chave-saida-com-rls", "1.55.0", (1280, 720), shot_rls_output_switch),
     ("assinaturas-com-paginas", "1.55.2", (1280, 1180), shot_paged_subscriptions),
     ("auditoria-linhas-por-pagina", "1.55.6", (1280, 1360), shot_paged_audit),
-    ("relatorios-linhas-por-pagina", "1.55.6", (1280, 900), shot_paged_reports),
     ("consumo-da-ia", "1.55.7", (1280, 1000), shot_ai_usage),
     ("janela-sincronizar", "1.55.7", (1280, 900), shot_sync_window),
     ("inicio-com-acentos", "1.55.8", (1280, 760), shot_home_accents),
@@ -677,7 +661,6 @@ SHOTS = [
     ("inicio-menu-do-relatorio", "1.56.0", (1280, 760), shot_home_report_menu),
     ("inicio-gerenciar-acesso", "1.56.0", (1280, 900), shot_home_manage_access),
     ("inicio-so-relatorios", "1.56.2", (1280, 760), shot_home_reports),
-    ("relatorio-em-colecoes", "1.56.3", (1500, 760), shot_report_collections),
     ("administracao-com-icones", "1.56.4", (1280, 760), shot_admin_icons),
     ("administracao-sem-homepage", "1.56.5", (1280, 760), shot_admin_sem_homepage),
     ("painel-de-tv-marca", "1.57.0", (1280, 1100), shot_brand_tv_panel),
@@ -688,7 +671,6 @@ SHOTS = [
     ("tv-mostrando-a-imagem", "1.57.1", (1280, 720), shot_tv_images_player),
     ("cache-imagens-da-tv", "1.57.1", (1280, 800), shot_cache_tv_images),
     ("titulos-com-icones", "1.57.6", (1280, 520), shot_title_icons),
-    ("relatorios-no-padrao-das-paginas", "1.57.8", (1280, 520), shot_titles_standard),
     ("tv-previa-ao-vivo", "1.58.0", (1280, 960), shot_tv_preview_live),
     ("tv-previa-simulacao", "1.58.0", (1280, 960), shot_tv_preview_simulation),
     ("tv-menu-de-opcoes", "1.58.0", (1280, 560), shot_tv_menu),
@@ -719,6 +701,12 @@ SHOTS = [
     ("servicos-instalar-task", "1.65.1", (1280, 900), shot_services_install),
     ("servicos-versao-do-task", "1.65.5", (1280, 900), shot_services_install),
     ("servicos-logos", "1.65.6", (1280, 420), shot_services_logos),
+    ("inicio-tudo-junto", "1.65.7", (1280, 900), shot_home_everything),
+    ("inicio-menu-completo", "1.65.7", (1280, 900), shot_home_full_menu),
+    ("inicio-sobre", "1.65.7", (1280, 860), shot_home_about),
+    ("inicio-selecionar", "1.65.7", (1280, 900), shot_home_select),
+    ("inicio-menu-do-topo", "1.65.7", (1280, 760), shot_home_toolbar_menu),
+    ("editar-pagina-de-capa", "1.65.7", (1280, 900), shot_home_cover_page),
 ]
 
 

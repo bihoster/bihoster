@@ -54,7 +54,7 @@ def main() -> None:
                 {
                     "name": DATA["reports"][key]["name"],
                     "powerbi_connection_id": connection["id"],
-                    "pbi_workspace_id": "demo-workspace",
+                    "pbi_workspace_id": "ws-demo-1",
                     "pbi_report_id": key,
                     "pbi_dataset_id": f"ds-{key}",
                 },

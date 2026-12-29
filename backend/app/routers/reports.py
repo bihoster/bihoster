@@ -9,7 +9,9 @@ from app.core import powerbi, report_delivery
 from app.core.audit import log_action
 from app.core.audit_revert import PAGE_NAMES_FIELD, REPORT_UPDATE
 from app.core.audit_revert import changed_fields as audit_changed_fields
+from app.core.access_presets import model_keys_of_report
 from app.core.database import get_db
+from app.core.workspace_deps import is_platform_admin
 from app.core.access_deps import require_report_permission, require_workspace_permission
 from app.core.access_engine import can_in_workspace
 from app.core.root_collection import ensure_root_collection, stop_sends_of_unpublished_reports
@@ -192,6 +194,11 @@ def create_report(
     return report
 
 
+def _model_source(report: Report) -> tuple:
+    """De que modelo semantico o relatorio e: conta, workspace e dataset do Power BI."""
+    return (report.powerbi_connection_id, report.pbi_workspace_id, report.pbi_dataset_id or None)
+
+
 @router.put("/{report_id}", response_model=ReportOut)
 def update_report(
     workspace_id: int,
@@ -217,8 +224,16 @@ def update_report(
         return values
 
     before = snapshot()
+    source = _model_source(report)
     for field, value in changed_fields.items():
         setattr(report, field, value)
+    if _model_source(report) != source and not is_platform_admin(db, current_user.id):
+        grants: dict[tuple, set[str]] = {}
+        for user_id, group_id, key in db.query(ReportGrant.user_id, ReportGrant.group_id, ReportGrant.permission_key).filter(ReportGrant.report_id == report.id):
+            grants.setdefault((user_id, group_id), set()).add(key)
+        if any(model_keys_of_report(keys) for keys in grants.values()):
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Este relatorio da acesso ao modelo semantico. So um administrador pode aponta-lo para outro modelo.")
     if page_names is not None:
         report.set_page_names(page_names)
 

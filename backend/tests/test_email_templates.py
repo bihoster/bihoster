@@ -80,10 +80,10 @@ class TestRegras:
         for definicao in templates.CATALOG.values():
             templates.validate_texts(definicao.key, definicao.subject, definicao.body, definicao.button)
 
-    def test_o_catalogo_tem_os_nove_emails(self):
+    def test_o_catalogo_tem_os_dez_emails(self):
         assert set(templates.CATALOG) == {
             "added", "invited", "reset", "extension_request", "extension_approved", "extension_denied",
-            "subscription_paused", "alert_triggered", "test",
+            "subscription_paused", "alert_triggered", "test", "shared",
         }
 
 

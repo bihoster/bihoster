@@ -587,8 +587,11 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
           embedUrl: config.embed_url,
           accessToken: config.access_token,
           tokenType: pbi.models.TokenType.Embed,
-          // Abre direto na primeira aba escolhida
-          pageName: selectedPages[0],
+          // Abre na pagina de capa (se estiver entre as escolhidas); sem capa, na primeira aba escolhida
+          pageName:
+            !firstForced && config.cover_page && (selectedPages.length === 0 || selectedPages.includes(config.cover_page))
+              ? config.cover_page
+              : selectedPages[0],
           settings: {
             background: firstForced ? pbi.models.BackgroundType.Default : pbi.models.BackgroundType.Transparent,
             bars: { actionBar: { visible: false } },

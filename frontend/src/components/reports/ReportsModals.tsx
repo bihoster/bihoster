@@ -13,9 +13,12 @@ import Modal from "../Modal";
 import MultiSelect from "../MultiSelect";
 import { Avatar } from "./Avatar";
 
+/** O que as janelas precisam saber de cada item escolhido. */
+export type SelectedItem = Pick<CatalogItem, "kind" | "id" | "name" | "in_root" | "collection_id">;
+
 /** Coleções de um relatório (ou de vários de uma vez, sem mexer nas outras coleções deles). Em lote mostra o que vai mudar e
  * pede confirmação antes de gravar. */
-export function FoldersModal({ reports, onClose, onDone }: { reports: CatalogItem[]; onClose: () => void; onDone: () => void }) {
+export function FoldersModal({ reports, onClose, onDone }: { reports: SelectedItem[]; onClose: () => void; onDone: () => void }) {
   const { workspaces } = useWorkspace();
   const access = useAccess();
   const { showToast } = useToast();
@@ -175,7 +178,7 @@ export function HistoryModal({ datasetId, name, onClose }: { datasetId: number; 
 }
 
 /** Compartilhar vários itens de uma vez com uma pessoa ou grupo, com a confirmação do que muda. */
-export function BulkShareModal({ items, onClose, onDone }: { items: CatalogItem[]; onClose: () => void; onDone: () => void }) {
+export function BulkShareModal({ items, onClose, onDone }: { items: SelectedItem[]; onClose: () => void; onDone: () => void }) {
   const { showToast } = useToast();
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<Subject[]>([]);

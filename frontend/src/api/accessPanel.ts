@@ -98,8 +98,8 @@ export async function putSubject(
   itemId: number,
   subjectKind: SubjectKind,
   subjectId: number,
-  value: { preset?: string | null; permissions?: string[] },
-): Promise<{ permissions: string[]; preset: string | null }> {
+  value: { preset?: string | null; permissions?: string[]; notify?: boolean },
+): Promise<{ permissions: string[]; preset: string | null; notified?: boolean; notify_error?: string }> {
   const { data } = await api.put(`/access-panel/${kind}/${itemId}/${subjectKind}/${subjectId}`, value);
   return data;
 }
@@ -109,8 +109,9 @@ export async function inviteByEmail(
   itemId: number,
   email: string,
   preset: string,
-): Promise<{ status: "applied" | "pending" }> {
-  const { data } = await api.post(`/access-panel/${kind}/${itemId}/invite`, { email, preset });
+  notify?: boolean,
+): Promise<{ status: "applied" | "pending"; notified?: boolean; notify_error?: string }> {
+  const { data } = await api.post(`/access-panel/${kind}/${itemId}/invite`, { email, preset, ...(notify ? { notify } : {}) });
   return data;
 }
 

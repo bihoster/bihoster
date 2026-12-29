@@ -52,6 +52,7 @@ FIELD_LABELS = {
     "show_filter_pane": "painel de filtros",
     "show_page_nav": "navegacao entre paginas",
     "show_visual_header": "cabecalho dos visuais",
+    "cover_page": "pagina de capa",
 }
 ROLE_LABELS = {"admin": "administrador", "editor": "editor", "viewer": "leitor", None: "sem acesso"}
 # Campo do relatorio guardado a parte (lista de abas), restaurado por Report.set_page_names

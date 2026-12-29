@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import * as panelApi from "../../api/accessPanel";
+import { getEmailStatus } from "../../api/emailSettings";
 import type { Panel, PanelEntry, PanelKind, Subject } from "../../api/accessPanel";
 import { extractErrorMessage } from "../../api/client";
 import { useToast } from "../../context/ToastContext";
@@ -31,12 +32,15 @@ export default function PermissionsPanel({
   itemName,
   onClose,
   onChanged,
+  note,
 }: {
   kind: PanelKind;
   itemId: number;
   itemName: string;
   onClose: () => void;
   onChanged?: () => void;
+  /** Aviso no topo da janela */
+  note?: ReactNode;
 }) {
   const { showToast } = useToast();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -50,6 +54,25 @@ export default function PermissionsPanel({
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEscapeKey(onClose, true);
+
+  // "Avisar por e-mail": so no relatorio e com o servidor de e-mail configurado. Vem desmarcada
+  const [emailReady, setEmailReady] = useState(false);
+  const [notify, setNotify] = useState(false);
+  useEffect(() => {
+    if (kind !== "report") return;
+    let cancelled = false;
+    getEmailStatus()
+      .then((status) => !cancelled && setEmailReady(status.configured))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [kind]);
+
+  function reportNotice(result: { notified?: boolean; notify_error?: string } | undefined) {
+    if (result?.notified) showToast("Aviso enviado por e-mail.");
+    else if (result?.notify_error) showToast(`Acesso dado, mas o e-mail não saiu: ${result.notify_error}`, "error");
+  }
 
   const load = useCallback(async () => {
     try {
@@ -100,11 +123,11 @@ export default function PermissionsPanel({
     undoTimer.current = setTimeout(() => setUndo(null), 9000);
   }
 
-  async function apply(entry: Pick<PanelEntry, "subject_kind" | "subject_id" | "name" | "permissions">, value: { preset?: string | null; permissions?: string[] }, text: string) {
+  async function apply(entry: Pick<PanelEntry, "subject_kind" | "subject_id" | "name" | "permissions">, value: { preset?: string | null; permissions?: string[]; notify?: boolean }, text: string) {
     const previous = entry.permissions;
     setBusy(true);
     try {
-      await panelApi.putSubject(kind, itemId, entry.subject_kind, entry.subject_id, value);
+      reportNotice(await panelApi.putSubject(kind, itemId, entry.subject_kind, entry.subject_id, value));
       await load();
       onChanged?.();
       offerUndo({
@@ -130,7 +153,7 @@ export default function PermissionsPanel({
     const first = panel.presets[0]?.key ?? "ver";
     await apply(
       existing ?? { subject_kind: subject.kind, subject_id: subject.id, name: subject.name, permissions: [] },
-      { preset: first },
+      { preset: first, ...(notify && !existing && subject.kind === "user" ? { notify: true } : {}) },
       `${subject.name} agora tem acesso.`,
     );
   }
@@ -141,10 +164,11 @@ export default function PermissionsPanel({
     setSuggestions([]);
     setBusy(true);
     try {
-      const result = await panelApi.inviteByEmail(kind, itemId, email, panel.presets[0]?.key ?? "ver");
+      const result = await panelApi.inviteByEmail(kind, itemId, email, panel.presets[0]?.key ?? "ver", ...(notify ? [true] : []));
       await load();
       onChanged?.();
-      showToast(result.status === "applied" ? "Acesso dado." : "Convite criado. Avise a pessoa para se cadastrar com este e-mail.");
+      if (result.notified || result.notify_error) reportNotice(result);
+      else showToast(result.status === "applied" ? "Acesso dado." : "Convite criado. Avise a pessoa para se cadastrar com este e-mail.");
     } catch (err) {
       showToast(extractErrorMessage(err) || "Não foi possível convidar.", "error");
     } finally {
@@ -198,6 +222,7 @@ export default function PermissionsPanel({
         </header>
 
         <div className="rpt-drawer-body">
+          {note}
           <div className="rpt-suggest">
             <input
               className="input"
@@ -235,6 +260,13 @@ export default function PermissionsPanel({
               </div>
             )}
           </div>
+
+          {emailReady && (
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, margin: "8px 0", cursor: "pointer" }}>
+              <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+              Avisar por e-mail quem for adicionado (grupos não recebem)
+            </label>
+          )}
 
           {undo && (
             <div className="rpt-undo" role="status">

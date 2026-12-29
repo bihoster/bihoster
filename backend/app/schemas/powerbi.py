@@ -12,6 +12,8 @@ class EmbedConfig(BaseModel):
     # Primeira aba escolhida (legado); a lista completa vem em page_names. Vazia = relatorio inteiro.
     page_name: str | None = None
     page_names: list[str] = []
+    # Pagina que abre primeiro; nula = a primeira
+    cover_page: str | None = None
     # Quando o embed token expira (UTC, com Z): o frontend usa pra renovar o token antes de o
     # relatorio ficar em branco (ex: modo TV, ou aba deixada aberta por mais de 1h).
     expires_at: Optional[UtcDatetime] = None

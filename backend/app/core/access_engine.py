@@ -29,11 +29,14 @@ from app.core.access_catalog import (
     with_implied_dataset,
     with_implied_report,
 )
+from app.core.access_presets import model_keys_of_report
 from app.core.folder_tree import inherit_keys, load_parent_map
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_grant import AccessGrant
+from app.models.catalog_sync import PbiDataset
 from app.models.connection_grant import ConnectionGrant
 from app.models.dataset_grant import DatasetGrant
+from app.models.report import Report
 from app.models.report_grant import ReportGrant
 from app.models.service import ServiceGrant
 from app.models.workspace import GroupMember, Workspace
@@ -193,6 +196,25 @@ def effective_access(db: Session, user_id: int) -> EffectiveAccess:
         if key in DATASET_CAPABLE:
             raw_dataset.setdefault(dataset_id, set()).add(key)
     result.by_dataset = {did: set(with_implied_dataset(keys)) for did, keys in raw_dataset.items()}
+
+    # O nivel dado num relatorio tambem alcanca o modelo dele. E calculado aqui, nunca gravado: tirar o acesso ao
+    # relatorio tira junto, a menos que outro relatorio ou uma concessao no modelo mantenha
+    from_reports = {rid: model_keys_of_report(keys) for rid, keys in result.by_report.items()}
+    from_reports = {rid: keys for rid, keys in from_reports.items() if keys}
+    if from_reports:
+        rows = (
+            db.query(Report.id, PbiDataset.id)
+            .join(
+                PbiDataset,
+                (PbiDataset.connection_id == Report.powerbi_connection_id)
+                & (PbiDataset.pbi_workspace_id == Report.pbi_workspace_id)
+                & (PbiDataset.pbi_dataset_id == Report.pbi_dataset_id),
+            )
+            .filter(Report.id.in_(list(from_reports)))
+            .all()
+        )
+        for report_id, dataset_id in rows:
+            result.by_dataset.setdefault(dataset_id, set()).update(from_reports[report_id])
 
     # Concessoes dadas direto a contas do Power BI
     raw_connection: dict[int, set[str]] = {}

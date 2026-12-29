@@ -182,7 +182,7 @@ export default function CollectionHome() {
           onEdit={canEditReport ? setEditingReport : undefined}
           onDelete={canDeleteReport ? setConfirmingDeleteReportId : undefined}
           onSendByEmail={canSendByEmail ? setEmailingReport : undefined}
-          onRefreshThumbnail={canThumbnail ? setThumbnailPickerReport : undefined}
+          onRefreshThumbnail={canThumbnail && !canEditReport ? setThumbnailPickerReport : undefined}
         />
       </>
     );

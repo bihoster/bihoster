@@ -75,6 +75,14 @@ def send_added_email(db: Session, settings_row, to_email: str, to_name: Optional
         _deliver(db, settings_row, "invited", to_email, {**values, "email": to_email}, "/register")
 
 
+def send_shared_email(
+    db: Session, settings_row, to_email: str, to_name: Optional[str], actor_name: str, report_name: str, link_path: str
+) -> None:
+    """Avisa que a pessoa recebeu acesso a um relatório. Só o nome dele e o link: nenhum dado sai no e-mail."""
+    values = {"saudacao": greeting(to_name), "quem": actor_name, "relatorio": report_name}
+    _deliver(db, settings_row, "shared", to_email, values, link_path)
+
+
 def send_extension_request_email(
     db: Session, settings_row, to_email: str, to_name: Optional[str], requester_name: str, reason: str
 ) -> None:

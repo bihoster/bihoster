@@ -4,11 +4,14 @@ export default function KebabMenu({
   children,
   onClose,
   floating = false,
+  flip = false,
 }: {
   children: (close: () => void) => ReactNode;
   /** Abre a janela solta da tela (posicao fixa) em vez de presa ao botao: para listas dentro de area com rolagem, onde
    * a janela seria cortada nas ultimas linhas. Fecha ao rolar ou redimensionar. */
   floating?: boolean;
+  /** Menu longo preso ao botao: abre para cima quando ha mais espaco la e rola por dentro se ainda faltar */
+  flip?: boolean;
   /** Chamado sempre que o menu fecha, inclusive por clique fora -- use pra resetar
    * estado de confirmacao de exclusao guardado no componente pai. */
   onClose?: () => void;
@@ -35,6 +38,16 @@ export default function KebabMenu({
         // O CSS da classe define top; ao abrir para cima o top precisa voltar a auto, senao top e bottom juntos
         // jogam a janela para fora da tela com altura quase zero
         ...(opensUp ? { top: "auto", bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+      });
+    } else if (flip && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom;
+      const opensUp = below < 400 && rect.top > below;
+      setFloatStyle({
+        // A barra do topo cobre a parte de cima da tela
+        maxHeight: (opensUp ? rect.top - 64 : below) - 12,
+        overflowY: "auto",
+        ...(opensUp ? { top: "auto", bottom: "calc(100% + 4px)" } : {}),
       });
     }
     setOpen(true);
@@ -84,7 +97,7 @@ export default function KebabMenu({
         &#8942;
       </button>
       {open && (
-        <div className="kebab-menu-dropdown" style={floating ? floatStyle : undefined}>
+        <div className="kebab-menu-dropdown" style={floating || flip ? floatStyle : undefined}>
           {children(close)}
         </div>
       )}

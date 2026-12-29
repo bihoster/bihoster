@@ -58,7 +58,7 @@ export default function GeneralRlsOutputModal({ settings, onClose }: { settings:
       {confirming && (
         <ConfirmDialog
           title="Permitir saída de relatório com RLS?"
-          message="Dados protegidos por segurança por linha poderão sair do portal por e-mail, arquivo e TV. Confirme só depois de mapear as funções de cada modelo em Relatórios: sem função mapeada nada sai, mas uma função errada mostra dados a quem não deveria. Cada saída fica na auditoria."
+          message="Dados protegidos por segurança por linha poderão sair do portal por e-mail, arquivo e TV. Confirme só depois de mapear as funções de cada modelo no Início: sem função mapeada nada sai, mas uma função errada mostra dados a quem não deveria. Cada saída fica na auditoria."
           confirmLabel="Permitir e salvar"
           onConfirm={() => {
             setConfirming(false);

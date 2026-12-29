@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as reportsApi from "../api/reports";
 import type { DisplayType, Report } from "../api/reports";
 import * as powerbiApi from "../api/powerbi";
@@ -20,15 +20,32 @@ const DISPLAY_TYPE_OPTIONS: { key: DisplayType; label: string; hint: string }[] 
 
 export default function NewReportForm({
   editingReport,
+  workspaceId,
   onCreated,
   onClose,
 }: {
   editingReport?: Report | null;
+  /** Coleção por onde se edita; sem isso vale a coleção aberta. O Início informa a do relatório */
+  workspaceId?: number;
   onCreated: () => void;
   onClose: () => void;
 }) {
   const { currentWorkspace, workspaces } = useWorkspace();
   const access = useAccess();
+  const targetId = workspaceId ?? currentWorkspace?.id;
+  const canThumbnail = !!editingReport && targetId != null && access.canIn("relatorio.miniatura", targetId);
+  const [coverPage, setCoverPage] = useState(editingReport?.cover_page ?? "");
+  const [refreshThumbnail, setRefreshThumbnail] = useState(false);
+  const [removeThumbnail, setRemoveThumbnail] = useState(false);
+  // Andamento da geracao da miniatura, depois de salvar
+  const [thumbnailProgress, setThumbnailProgress] = useState<number | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // Coleções em que o relatorio aparece (so na edicao, e so para quem pode publicar relatorios em alguma coleção)
   const canChooseFolders = !!editingReport && access.canInAny("relatorio.publicar");
   const [folderIds, setFolderIds] = useState<string[]>([]);
@@ -142,17 +159,18 @@ export default function NewReportForm({
   function handleSelectReport(reportId: string) {
     setPbiReportId(reportId);
     setPageNames([]);
+    setCoverPage("");
     const report = pbiReports.find((r) => r.id === reportId);
     setDatasetId(report?.dataset_id || "");
     if (!name) setName(report?.name || "");
   }
 
   useEffect(() => {
-    if (!canChooseFolders || !currentWorkspace || !editingReport) return;
+    if (!canChooseFolders || targetId == null || !editingReport) return;
     let cancelled = false;
     (async () => {
       try {
-        const folders = await reportsApi.getReportFolders(currentWorkspace.id, editingReport.id);
+        const folders = await reportsApi.getReportFolders(targetId, editingReport.id);
         const ids = folders.collection_ids.map(String);
         if (!cancelled) {
           setFolderIds(ids);
@@ -165,11 +183,28 @@ export default function NewReportForm({
     return () => {
       cancelled = true;
     };
-  }, [canChooseFolders, currentWorkspace, editingReport]);
+  }, [canChooseFolders, targetId, editingReport]);
+
+  // A capa precisa ser uma das abas exibidas
+  const coverOptions = pageNames.length > 0 ? pages.filter((p) => pageNames.includes(p.name)) : pages;
+  const cover = coverPage && (pageNames.length === 0 || pageNames.includes(coverPage)) ? coverPage : "";
+  const coverChanged = cover !== (editingReport?.cover_page ?? "");
+
+  async function generateThumbnail(reportId: number) {
+    const { job_id } = await reportsApi.refreshThumbnail(targetId as number, reportId, cover || null);
+    setThumbnailProgress(0);
+    while (alive.current) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const status = await reportsApi.getThumbnailJobStatus(targetId as number, reportId, job_id);
+      if (status.status === "error") throw new Error(status.message);
+      if (status.status === "done") return;
+      setThumbnailProgress(status.progress);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!currentWorkspace || !connectionId) return;
+    if (targetId == null || !connectionId) return;
     setError(null);
     setLoading(true);
     try {
@@ -180,20 +215,34 @@ export default function NewReportForm({
         pbi_report_id: pbiReportId,
         pbi_dataset_id: datasetId || null,
         pbi_page_names: pageNames,
+        cover_page: cover || null,
         display_type: displayType,
         show_filter_pane: showFilterPane,
         show_page_nav: showPageNav,
         show_visual_header: showVisualHeader,
       };
       if (editingReport) {
-        await reportsApi.updateReport(currentWorkspace.id, editingReport.id, input);
+        await reportsApi.updateReport(targetId, editingReport.id, input);
         const foldersChanged = folderIds.length !== initialFolderIds.length || folderIds.some((id) => !initialFolderIds.includes(id));
         if (canChooseFolders && foldersChanged) {
-          await reportsApi.setReportFolders(currentWorkspace.id, editingReport.id, folderIds.map(Number));
+          await reportsApi.setReportFolders(targetId, editingReport.id, folderIds.map(Number));
+        }
+        if (canThumbnail && removeThumbnail) {
+          await reportsApi.clearThumbnail(targetId, editingReport.id);
+        } else if (canThumbnail && (coverChanged || refreshThumbnail)) {
+          // A capa e tambem a miniatura
+          try {
+            await generateThumbnail(editingReport.id);
+          } catch (err: any) {
+            onCreated();
+            setError(`Relatório salvo, mas a miniatura não: ${extractErrorMessage(err) || err?.message || "tente de novo."}`);
+            return;
+          }
         }
       } else {
-        await reportsApi.createReport(currentWorkspace.id, input);
+        await reportsApi.createReport(targetId, input);
       }
+      if (!alive.current) return;
       onCreated();
       onClose();
     } catch (err: any) {
@@ -306,6 +355,39 @@ export default function NewReportForm({
           </>
         )}
 
+        {pbiReportId && (
+          <label className="field">
+            Página de capa
+            <select className="input" value={cover} onChange={(e) => setCoverPage(e.target.value)} disabled={loadingPages}>
+              <option value="">Primeira página (padrão)</option>
+              {coverOptions.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.display_name}
+                </option>
+              ))}
+            </select>
+            <span style={{ fontWeight: 400, fontSize: 12 }}>
+              É a página que abre ao clicar no relatório{canThumbnail ? " e a que aparece na miniatura" : ""}.
+            </span>
+          </label>
+        )}
+
+        {canThumbnail && (
+          <div className="field" style={{ gap: 6 }}>
+            Miniatura
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400, cursor: "pointer" }}>
+              <input type="checkbox" checked={coverChanged || refreshThumbnail} disabled={coverChanged || removeThumbnail} onChange={(e) => setRefreshThumbnail(e.target.checked)} />
+              Atualizar a miniatura ao salvar
+            </label>
+            {editingReport?.thumbnail_url && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400, cursor: "pointer" }}>
+                <input type="checkbox" checked={removeThumbnail} onChange={(e) => setRemoveThumbnail(e.target.checked)} />
+                Remover a miniatura (voltar a mostrar o relatório ao vivo)
+              </label>
+            )}
+          </div>
+        )}
+
         <label className="field">
           Nome na colecao
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
@@ -375,7 +457,7 @@ export default function NewReportForm({
         {error && <p className="auth-error">{error}</p>}
         <div style={{ display: "flex", gap: 8 }}>
           <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={loading || !!catalogError}>
-            {loading ? "Salvando..." : "Salvar"}
+            {thumbnailProgress != null && loading ? `Gerando miniatura... ${thumbnailProgress}%` : loading ? "Salvando..." : "Salvar"}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancelar

@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
   getPanel: vi.fn(),
   putSubject: vi.fn(),
   inviteByEmail: vi.fn(),
+  emailStatus: vi.fn().mockResolvedValue({ configured: false }),
   searchSubjects: vi.fn(),
   showToast: vi.fn(),
 }));
 
+vi.mock("../../api/emailSettings", () => ({ getEmailStatus: () => mocks.emailStatus() ?? Promise.resolve({ configured: false }) }));
 vi.mock("../../api/accessPanel", () => ({
   getPanel: mocks.getPanel,
   putSubject: mocks.putSubject,
@@ -150,6 +152,21 @@ describe("PermissionsPanel", () => {
 
     await waitFor(() => expect(mocks.inviteByEmail).toHaveBeenCalledWith("report", 10, "nova@example.com", "ver"));
     expect(mocks.showToast).toHaveBeenCalledWith(expect.stringMatching(/Convite criado/));
+  });
+
+  it("Avisar por e-mail vem desmarcada e, marcada, vai junto do convite", async () => {
+    mocks.emailStatus.mockResolvedValue({ configured: true });
+    mocks.inviteByEmail.mockResolvedValue({ status: "pending", notified: true });
+    await abrir([]);
+
+    const caixa = (await screen.findByRole("checkbox", { name: /Avisar por e-mail/ })) as HTMLInputElement;
+    expect(caixa.checked).toBe(false);
+    fireEvent.click(caixa);
+    fireEvent.change(screen.getByRole("combobox", { name: "Adicionar pessoas ou grupos" }), { target: { value: "nova@example.com" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Convidar nova@example.com/ }));
+
+    await waitFor(() => expect(mocks.inviteByEmail).toHaveBeenCalledWith("report", 10, "nova@example.com", "ver", true));
+    mocks.emailStatus.mockResolvedValue({ configured: false });
   });
 
   it("e-mail de quem ja existe nao oferece convite, so a pessoa", async () => {

@@ -48,6 +48,8 @@ SERVICE = "service"
 COLLECTION_VIEW = "colecao.ver"
 REPORT_VIEW = "relatorio.ver"
 REPORT_SHARE = "relatorio.compartilhar"
+# Nivel Administrador de um relatorio: alcanca tambem a seguranca e o acesso do modelo semantico dele
+REPORT_DATA = "relatorio.dados"
 DATASET_VIEW = "modelo.ver"
 DATASET_SHARE = "modelo.compartilhar"
 DATASET_SECURITY = "modelo.seguranca"
@@ -272,6 +274,14 @@ CATALOG: tuple[Permission, ...] = (
         "Relatório",
         requires=(REPORT_VIEW,),
     ),
+    Permission(
+        REPORT_DATA,
+        "Administrar os dados do relatório",
+        "Configurar a segurança por linha do modelo semântico deste relatório e dar acesso a ele. Vale também para os outros relatórios que usam o mesmo modelo.",
+        REPORT,
+        "Relatório",
+        requires=(REPORT_VIEW,),
+    ),
 )
 
 _BY_KEY = {p.key: p for p in CATALOG}
@@ -286,7 +296,7 @@ REPORT_CAPABLE: frozenset[str] = frozenset(
     p.key
     for p in CATALOG
     if p.scope == WORKSPACE and (p.key in _REPORT_CAPABLE_EXPLICIT or p.key.startswith(("assinatura.", "alerta.")))
-) | frozenset({REPORT_VIEW, REPORT_SHARE})
+) | frozenset({REPORT_VIEW, REPORT_SHARE, REPORT_DATA})
 
 WORKSPACE_KEYS: tuple[str, ...] = tuple(p.key for p in CATALOG if p.scope == WORKSPACE)
 GLOBAL_KEYS: tuple[str, ...] = tuple(p.key for p in CATALOG if p.scope == GLOBAL)

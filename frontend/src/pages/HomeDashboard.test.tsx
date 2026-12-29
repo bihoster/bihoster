@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   listReports: vi.fn(),
   listRecommendedReports: vi.fn(),
   listRecentReports: vi.fn(),
+  listSyncConnections: vi.fn(),
+  getAbout: vi.fn(),
   listSharedWithMe: vi.fn(),
   favorites: [] as unknown[],
   toggleFavorite: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock("../api/home", () => ({
   listReports: mocks.listReports,
   listRecommendedReports: mocks.listRecommendedReports,
   listRecentReports: mocks.listRecentReports,
+  listSyncConnections: mocks.listSyncConnections,
+  getAbout: mocks.getAbout,
 }));
 // Sem IntersectionObserver no teste: o stub renderiza o conteudo direto
 vi.mock("../components/LazyMount", () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -41,7 +45,12 @@ vi.mock("../components/NewReportForm", () => ({ default: () => <div>form-editar<
 vi.mock("../components/SendReportEmailModal", () => ({ default: () => <div>modal-email</div> }));
 vi.mock("../components/ThumbnailPickerModal", () => ({ default: () => <div>modal-miniatura</div> }));
 vi.mock("../components/reports/PermissionsPanel", () => ({
-  default: ({ kind, itemId }: { kind: string; itemId: number }) => <div>painel-{kind}-{itemId}</div>,
+  default: ({ kind, itemId, note }: { kind: string; itemId: number; note?: React.ReactNode }) => (
+    <div>
+      <div>painel-{kind}-{itemId}</div>
+      {note}
+    </div>
+  ),
 }));
 vi.mock("../api/reportAccess", () => ({ listSharedWithMe: mocks.listSharedWithMe }));
 vi.mock("../context/WorkspaceContext", () => ({ useWorkspace: () => ({ workspaces: mocks.workspaces }) }));
@@ -87,6 +96,7 @@ beforeEach(() => {
   mocks.listRecommendedReports.mockResolvedValue([entry(11, "Caixa", "Financeiro", 2)]);
   mocks.listRecentReports.mockResolvedValue([entry(10, "Vendas")]);
   mocks.listSharedWithMe.mockResolvedValue([]);
+  mocks.listSyncConnections.mockResolvedValue([]);
   mocks.favorites = [];
   mocks.workspaces = [{ id: 1, name: "Comercial", icon: null, color: null }];
 });
@@ -185,7 +195,7 @@ describe("HomeDashboard", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
 
     expect(await screen.findByText("Adicionar aos favoritos")).toBeTruthy();
-    for (const texto of ["Enviar por e-mail", "Atualizar miniatura", "Editar", "Gerenciar acesso", "Excluir"]) {
+    for (const texto of ["Atualizar miniatura", "Editar", "Gerenciar acesso", "Excluir"]) {
       expect(screen.queryByText(texto)).toBeNull();
     }
   });
@@ -194,10 +204,9 @@ describe("HomeDashboard", () => {
     mocks.access = { is_admin: true, global_permissions: [], workspace_permissions: {} };
     renderDashboard();
     await screen.findByText("Vendas");
-    await waitFor(() => expect(mocks.emailStatus).toHaveBeenCalled());
     fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
 
-    for (const texto of ["Adicionar aos favoritos", "Enviar por e-mail", "Atualizar miniatura", "Editar", "Gerenciar acesso", "Excluir"]) {
+    for (const texto of ["Adicionar aos favoritos", "Editar", "Gerenciar acesso", "Excluir"]) {
       expect(await screen.findByText(texto)).toBeTruthy();
     }
   });
@@ -281,5 +290,103 @@ describe("relatorio visto so pelo catalogo", () => {
     fireEvent.click(screen.getByRole("button", { name: /mais|opç|ações/i }));
     expect(screen.getByText("Gerenciar acesso")).toBeTruthy();
     expect(screen.queryByText("Adicionar aos favoritos")).toBeNull();
+  });
+});
+
+describe("o que veio da antiga pagina Relatorios", () => {
+  it("Gerenciar acesso e uma lista so e avisa quem mais usa o modelo", async () => {
+    mocks.access = { is_admin: true, global_permissions: [], workspace_permissions: {} };
+    mocks.listReports.mockResolvedValue([
+      { ...entry(10, "Vendas"), dataset_id: 5, can_share: true },
+      { ...entry(11, "Metas"), dataset_id: 5 },
+    ]);
+    renderDashboard();
+
+    await screen.findByText("Vendas");
+    fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[1]); // [0] e o menu do topo
+    fireEvent.click(screen.getByText("Gerenciar acesso"));
+
+    expect(screen.getByText("painel-report-10")).toBeTruthy();
+    expect(screen.queryByText("Dados (modelo)")).toBeNull();
+    expect(screen.getByRole("note").textContent).toContain("Metas");
+  });
+
+  it("atualizar, historico e seguranca ficam dentro do Sobre, so para quem pode", async () => {
+    mocks.listReports.mockResolvedValue([{ ...entry(10, "Vendas"), dataset_id: 5, can_refresh: true, can_history: true }]);
+    mocks.getAbout.mockResolvedValue({
+      item: { pbi_workspace_name: "WS", folders: [], rls: { requires_identity: false, role_grants: 0 }, access: { count: 0, people: [] } },
+      show_access: false,
+    });
+    renderDashboard();
+
+    await screen.findByText("Vendas");
+    fireEvent.click(screen.getByRole("button", { name: "Mais opções" }));
+    fireEvent.click(screen.getByText("Sobre"));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "Atualização" }));
+    expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Histórico de atualização" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Segurança" }));
+    expect(screen.queryByRole("button", { name: "Configurar segurança" })).toBeNull();
+  });
+
+  it("o modelo fica so nos tres pontinhos do relatorio", async () => {
+    mocks.listReports.mockResolvedValue([
+      { ...entry(10, "Vendas"), dataset_id: 5, dataset_name: "Modelo Vendas", can_security: true, can_refresh: true, can_history: true },
+    ]);
+    renderDashboard();
+
+    await screen.findByText("Vendas");
+    expect(screen.queryByText("Modelo Vendas")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mais opções" }));
+
+    for (const label of ["Segurança dos dados", "Atualizar agora", "Histórico de atualização"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+    expect(screen.queryByText("Acesso ao modelo")).toBeNull();
+  });
+
+  it("abre a janela Sobre com a atualizacao e o workspace", async () => {
+    mocks.getAbout.mockResolvedValue({
+      item: { pbi_workspace_name: "Financas", folders: [], dataset_name: "Modelo X", rls: { requires_identity: false, role_grants: 0 }, access: { count: 0, people: [] }, missing: false },
+      connection_name: "Conta", last_refresh_at: "2026-01-02T10:00:00Z", next_refresh_at: null, last_refresh_status: "Completed", show_access: false,
+    });
+    renderDashboard();
+
+    await screen.findByText("Caixa");
+    fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
+    fireEvent.click(screen.getByText("Sobre"));
+
+    expect(await screen.findByText("Financas")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Atualização" }));
+    expect(screen.getByText(/concluída/)).toBeTruthy();
+    expect(mocks.getAbout).toHaveBeenCalledWith(10);
+  });
+
+  it("marca os novos e permite selecionar pelo menu do topo", async () => {
+    mocks.listReports.mockResolvedValue([{ ...entry(10, "Vendas"), pending: true, can_share: true }]);
+    renderDashboard();
+
+    await screen.findByText("Vendas");
+    expect(screen.getByText("Novo")).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Filtrar/)).toBeNull();
+    // O primeiro menu e o do topo da pagina
+    fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
+    fireEvent.click(screen.getByText("Selecionar"));
+    fireEvent.click(screen.getByText("Vendas"));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Ações em lote" }).textContent).toContain("1 selecionado");
+  });
+
+  it("Sincronizar fica no menu do topo, para quem pode", async () => {
+    mocks.listSyncConnections.mockResolvedValue([{ id: 3, name: "Conta" }]);
+    renderDashboard();
+
+    await screen.findByText("Vendas");
+    expect(screen.queryByText("Sincronizar")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
+
+    expect(screen.getByText("Sincronizar")).toBeTruthy();
   });
 });

@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core import access_catalog, connection_access, dataset_access, report_access, service_access
+from app.core import access_catalog, account_emails, connection_access, dataset_access, report_access, service_access
 from app.core.access_catalog import COLLECTION_VIEW, CONNECTION_CAPABLE, DATASET_CAPABLE, REPORT_CAPABLE, REPORT_VIEW, SERVICE_CAPABLE
 from app.core.access_engine import effective_access, folders_of_report
 from app.core.access_presets import LABELS, PRESETS, preset_of
@@ -22,6 +22,7 @@ from app.core.database import get_db
 from app.core.folder_tree import ancestors, load_parent_map
 from app.core.workspace_deps import get_or_create_default_group, is_platform_admin
 from app.models.access_grant import AccessGrant
+from app.models.settings import AppSettings
 from app.models.catalog_sync import PbiDataset
 from app.models.connection_grant import ConnectionGrant
 from app.models.powerbi_connection import PowerBIConnection
@@ -100,12 +101,15 @@ class PutIn(BaseModel):
     # Um preset (ver, exportar, atualizar, gerenciar) ou a lista de itens; vazio remove o acesso direto
     preset: Optional[str] = None
     permissions: Optional[list[str]] = Field(default=None, max_length=60)
+    # Avisar a pessoa por e-mail (so relatorio, e so quando ela ainda nao tinha acesso direto)
+    notify: bool = False
 
 
 class InviteIn(BaseModel):
     email: EmailStr
     preset: Optional[str] = None
     permissions: Optional[list[str]] = Field(default=None, max_length=60)
+    notify: bool = False
 
     @field_validator("email")
     @classmethod
@@ -284,6 +288,20 @@ def get_panel(kind: Kind, item_id: int, db: Session = Depends(get_db), current_u
     )
 
 
+def _notify(db: Session, actor: User, report: Report, person: Optional[User], email: str) -> dict:
+    """Manda o aviso de acesso. O acesso ja foi gravado: falha no e-mail so volta como aviso para a tela."""
+    settings_row = db.query(AppSettings).first()
+    try:
+        if person is not None:
+            link = f"/collection/{report.collection_id}/report/{report.id}"
+            account_emails.send_shared_email(db, settings_row, email, person.name, actor.name, report.name, link)
+        else:
+            account_emails.send_added_email(db, settings_row, email, None, has_account=False)
+    except account_emails.AccountEmailError as exc:
+        return {"notified": False, "notify_error": str(exc)}
+    return {"notified": True}
+
+
 def _audit(db: Session, actor: User, kind: Kind, item, details: str) -> None:
     workspace_id = report_access.collection_name_for_audit(db, item) if kind == "report" else None
     log_action(db, action="update", entity={"report": "report_access", "dataset": "dataset_access", "connection": "connection_access", "service": "service_access"}[kind], user_id=actor.id, workspace_id=workspace_id, entity_id=str(item.id), details=details[:300])
@@ -329,7 +347,11 @@ def put_subject(
     mod.set_subject_keys(db, item.id, column, subject_id, after)
     db.commit()
     _audit(db, current_user, kind, item, f"{item.name}, {label}: +{len(after - before)} -{len(before - after)}")
-    return {"permissions": sorted(after), "preset": preset_of(kind, after)}
+    result = {"permissions": sorted(after), "preset": preset_of(kind, after)}
+    # Grupo nao recebe aviso (seria e-mail para muita gente de uma vez); mudar o nivel tambem nao
+    if data.notify and kind == "report" and subject_kind == "user" and after and not before:
+        result.update(_notify(db, current_user, item, subject, subject.email))
+    return result
 
 
 @router.post("/{kind}/{item_id}/invite")
@@ -357,10 +379,14 @@ def invite_by_email(kind: Kind, item_id: int, data: InviteIn, db: Session = Depe
         if is_platform_admin(db, user.id):
             raise HTTPException(status_code=400, detail="Quem esta no grupo Administradores ja tem acesso a tudo")
         column = "user_id"
-        mod.set_subject_keys(db, item.id, column, user.id, mod.subject_keys(db, item.id, column, user.id) | keys)
+        before = mod.subject_keys(db, item.id, column, user.id)
+        mod.set_subject_keys(db, item.id, column, user.id, before | keys)
         db.commit()
         _audit(db, current_user, kind, item, f"{item.name}, {user.email}")
-        return {"status": "applied", "subject_kind": "user", "subject_id": user.id}
+        result = {"status": "applied", "subject_kind": "user", "subject_id": user.id}
+        if data.notify and kind == "report" and not before:
+            result.update(_notify(db, current_user, item, user, user.email))
+        return result
 
     if db.query(GroupInvite.id).filter(GroupInvite.email == data.email).first() is None:
         if not (access.is_admin or access.has_global("membros.adicionar")):
@@ -378,7 +404,10 @@ def invite_by_email(kind: Kind, item_id: int, data: InviteIn, db: Session = Depe
             db.add(DatasetInviteGrant(email=data.email, dataset_id=item.id, permission_key=key))
     db.commit()
     _audit(db, current_user, kind, item, f"{item.name}, {data.email} (convite)")
-    return {"status": "pending", "subject_kind": None, "subject_id": None}
+    result = {"status": "pending", "subject_kind": None, "subject_id": None}
+    if data.notify and kind == "report":
+        result.update(_notify(db, current_user, item, None, data.email))
+    return result
 
 
 class SubjectItem(BaseModel):

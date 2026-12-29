@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   listReports: vi.fn(),
   listPages: vi.fn(),
+  refreshThumbnail: vi.fn(),
+  thumbnailStatus: vi.fn(),
 }));
 
 vi.mock("../api/reports", () => ({
@@ -20,6 +22,8 @@ vi.mock("../api/reports", () => ({
   getReportFolders: mocks.getReportFolders,
   setReportFolders: mocks.setReportFolders,
   createReport: vi.fn(),
+  refreshThumbnail: mocks.refreshThumbnail,
+  getThumbnailJobStatus: mocks.thumbnailStatus,
 }));
 vi.mock("../api/powerbiConnections", () => ({ listConnections: mocks.listConnections }));
 vi.mock("../api/powerbi", () => ({
@@ -116,5 +120,22 @@ describe("NewReportForm: coleções do relatorio", () => {
 
     await waitFor(() => expect(mocks.setReportFolders).toHaveBeenCalledWith(1, 10, [1, 2, 3]));
     expect(onCreated).toHaveBeenCalled();
+  });
+});
+
+describe("NewReportForm: pagina de capa", () => {
+  it("salva a capa e gera a miniatura dessa mesma pagina", async () => {
+    mocks.listPages.mockResolvedValue([{ name: "p1", display_name: "Resumo" }, { name: "p2", display_name: "Vendas por região" }]);
+    mocks.refreshThumbnail.mockResolvedValue({ job_id: "j1" });
+    mocks.thumbnailStatus.mockResolvedValue({ status: "done", message: "", progress: 100 });
+    const onCreated = renderForm({ workspace_permissions: { "1": ["relatorio.editar", "relatorio.miniatura"] } });
+
+    await screen.findByRole("option", { name: "Vendas por região" });
+    fireEvent.change(screen.getByLabelText(/Página de capa/), { target: { value: "p2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled(), { timeout: 5000 });
+    expect(mocks.updateReport).toHaveBeenCalledWith(1, 10, expect.objectContaining({ cover_page: "p2" }));
+    expect(mocks.refreshThumbnail).toHaveBeenCalledWith(1, 10, "p2");
   });
 });

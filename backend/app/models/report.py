@@ -25,6 +25,8 @@ class Report(Base):
     # antigo, de antes da selecao multipla: vale o pbi_page_name. "[]" = relatorio inteiro. Coluna
     # de texto nulavel de proposito (a migracao automatica do boot so adiciona colunas nulaveis).
     pbi_page_names_json = Column(Text, nullable=True)
+    # Pagina que abre ao clicar e que vira a miniatura (nome tecnico). Nulo = a primeira
+    cover_page = Column(String, nullable=True)
     # Controles do iframe do Power BI: nullable de proposito (migracao automatica so adiciona
     # colunas nulaveis). False/NULL = oculto; True = visivel.
     show_filter_pane = Column(Boolean, default=False, nullable=True)

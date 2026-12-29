@@ -204,6 +204,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1.0/myorg/groups":
             # Lista de workspaces do tenant (janela Sincronizar). Nomes ficticios
             return self._json({"value": [{"id": f"ws-demo-{i}", "name": name} for i, name in enumerate(WORKSPACES, 1)]})
+        if path.startswith("/v1.0/myorg/groups/") and path.endswith("/reports"):
+            # Relatorios publicados no workspace (janela Editar)
+            return self._json({"value": [{"id": key, "name": value["name"], "datasetId": f"ds-{key}"} for key, value in REPORTS.items()]})
         report = _REPORT.match(path)
         if report:
             report_id, rest = report.group(2), report.group(3) or ""
@@ -221,7 +224,8 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
             if rest == "/pages":
-                return self._json({"value": [{"name": "ReportSection1", "displayName": "Visão geral", "order": 0}]})
+                names = ["Visão geral", "Detalhamento", "Comparativo"]
+                return self._json({"value": [{"name": f"ReportSection{i + 1}", "displayName": name, "order": i} for i, name in enumerate(names)]})
             if rest.startswith("/exports/") and rest.endswith("/file"):
                 return self._send(200, render_thumbnail(report_id), "image/png")
             if rest.startswith("/exports/"):
