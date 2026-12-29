@@ -33,6 +33,8 @@ CATALOG: dict[str, CatalogItem] = {
     for item in (
         CatalogItem("taskhoster", "task", "Quadros de tarefas com registro de quem fez o que e quando.", "view_kanban",
                     "bihoster/taskhoster", "0.3.5", "http://taskhoster:8000"),
+        CatalogItem("forms", "forms", "Formulários, documentos e assinatura eletrônica.", "dynamic_form",
+                    "govrntech/forms", "0.1.0", "http://forms:8000"),
     )
 }
 

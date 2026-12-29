@@ -32,10 +32,15 @@ porque o arquivo passou a repassar o cabecalho novo.
 
 ## Instalar pelo sistema
 
-Em Administracao > Servicos, a lista "Disponiveis para instalar" sobe os servicos conhecidos (hoje, o taskhoster). Com a
+Em Administracao > Servicos, a lista "Disponiveis para instalar" sobe os servicos conhecidos (hoje, o taskhoster e o forms). Com a
 atualizacao automatica ligada (acesso ao socket do Docker) aparece o botao **Instalar**; sem ela, o comando para copiar e
 rodar no servidor. So o administrador da plataforma ve a lista, e a imagem vem de uma lista fixa no codigo. O comando leva
 a chave do servico. O registro de DNS do subdominio continua manual.
+
+A imagem do forms e privada: antes de instalar, entre no ghcr.io e baixe a imagem no servidor (`docker login ghcr.io` e
+`docker pull ghcr.io/govrntech/forms:0.1.0`). Depois de instalar, edite o servico e informe os caminhos que abrem sem login,
+para quem responde ou assina sem conta: `/f`, `/respond`, `/sign`, `/sign-as`, `/results`, `/assets`, `/media`,
+`/api/public` e `/api/submit`.
 
 ## Subir (producao)
 

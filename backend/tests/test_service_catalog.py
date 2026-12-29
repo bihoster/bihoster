@@ -99,3 +99,11 @@ def test_so_aceita_versao_bem_formada_e_mais_nova_que_a_minima(monkeypatch, tag,
                         lambda url, **kwargs: httpx.Response(200, json={"tag_name": tag}, request=httpx.Request("GET", url)))
     assert service_catalog.latest_version(item, force=True) == (expected or item.minimum_version)
     system_update.clear_release_cache()
+
+
+def test_forms_entra_pelo_catalogo(client, db_session, docker, tmp_path):
+    admin = _entrar(client, "admin@example.com")
+    assert client.post("/services/catalog/forms/install", headers=admin).status_code == 202
+    compose = (tmp_path / "installed" / "forms" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "ghcr.io/govrntech/forms:9.1.0" in compose and "forms_data:/data" in compose
+    assert db_session.query(Service).filter(Service.slug == "forms").one().upstream_url == "http://forms:8000"
