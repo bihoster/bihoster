@@ -3,7 +3,7 @@
 Cadastrar, editar e apagar nao e permissao delegavel: o endereco interno e uma superficie de ataque (ver
 core/service_upstream.py). O acesso de cada pessoa ou grupo e por permissao (`servico.acessar`, geral ou por servico)."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.core.workspace_deps import require_platform_admin
 from app.models.service import Service, ServiceGrant
 from app.models.user import User
 from app.routers.auth import get_current_user
+from app.routers.settings import _delete_upload_if_exists, _save_upload
 from app.schemas.service import CatalogOut, ServiceCreate, ServiceMineOut, ServiceOption, ServiceOut, ServiceUpdate
 
 router = APIRouter(prefix="/services", tags=["services"])
@@ -37,6 +38,7 @@ def _admin_out(service: Service) -> ServiceOut:
         upstream_url=service.upstream_url,
         description=service.description,
         icon=service.icon,
+        image_url=service.image_url,
         open_in_new_tab=service.open_in_new_tab is not False,
         enabled=service.enabled is not False,
         public_paths=gateway.public_paths_of(service),
@@ -52,6 +54,7 @@ def _mine_out(service: Service) -> ServiceMineOut:
         slug=service.slug,
         description=service.description,
         icon=service.icon,
+        image_url=service.image_url,
         open_in_new_tab=service.open_in_new_tab is not False,
         url=public_url(service.slug),
     )
@@ -239,8 +242,46 @@ def delete_service(
     if service is None:
         raise HTTPException(status_code=404, detail="Servico nao encontrado")
     slug = service.slug
+    image_url = service.image_url
     db.query(ServiceGrant).filter(ServiceGrant.service_id == service_id).delete(synchronize_session=False)
     gateway.delete_for_service(db, service_id)
     db.delete(service)
     db.commit()
+    _delete_upload_if_exists(image_url)
     log_action(db, "service_delete", "service", user_id=current_user.id, entity_id=service_id, details=slug)
+
+
+def _set_image(db: Session, service_id: int, user_id: int, file: UploadFile | None) -> ServiceOut:
+    service = db.get(Service, service_id)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Servico nao encontrado")
+    old_url = service.image_url
+    service.image_url = _save_upload(file) if file else None
+    db.commit()
+    db.refresh(service)
+    _delete_upload_if_exists(old_url)
+    log_action(db, "service_update", "service", user_id=user_id, entity_id=service.id, details=f"{service.slug} (imagem)")
+    return _admin_out(service)
+
+
+@router.post("/{service_id}/image", response_model=ServiceOut)
+@limiter.limit("30/minute")
+def upload_service_image(
+    request: Request,
+    service_id: int,
+    file: UploadFile,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_admin),
+):
+    return _set_image(db, service_id, current_user.id, file)
+
+
+@router.delete("/{service_id}/image", response_model=ServiceOut)
+@limiter.limit("30/minute")
+def remove_service_image(
+    request: Request,
+    service_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_admin),
+):
+    return _set_image(db, service_id, current_user.id, None)

@@ -596,6 +596,19 @@ def shot_services_all(page):
     page.wait_for_timeout(1500)
 
 
+def shot_services_logos(page):
+    _make_services()
+    token = _admin_token()
+    if not any(s["slug"] == "taskhoster" for s in _api("GET", "/services/", token=token)):
+        _api("POST", "/services/", {
+            "name": "task", "slug": "taskhoster", "upstream_url": "http://taskhoster:8000", "icon": "view_kanban",
+            "description": "Quadros de tarefas",
+        }, token=token)
+    page.goto(WEB + "/services")
+    page.get_by_text("Quadros de tarefas").wait_for()
+    page.wait_for_timeout(500)
+
+
 def shot_services_admin(page):
     _make_services()
     _open_admin(page, "Serviços")
@@ -705,6 +718,7 @@ SHOTS = [
     ("servicos-instalar", "1.65.0", (1280, 900), shot_services_install),
     ("servicos-instalar-task", "1.65.1", (1280, 900), shot_services_install),
     ("servicos-versao-do-task", "1.65.5", (1280, 900), shot_services_install),
+    ("servicos-logos", "1.65.6", (1280, 420), shot_services_logos),
 ]
 
 

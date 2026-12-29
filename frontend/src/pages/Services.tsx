@@ -1,6 +1,7 @@
 import PageLoading from "../components/PageLoading";
 import PageTitle from "../components/PageTitle";
 import { openService, useMyServices } from "../hooks/useMyServices";
+import ServiceIcon from "../components/ServiceIcon";
 
 /** Catalogo de servicos: todos os servicos externos (n8n, Grafana e outros) que a pessoa pode abrir. */
 export default function Services() {
@@ -27,9 +28,7 @@ export default function Services() {
               onClick={() => openService(service)}
               style={{ padding: 16, textAlign: "left", cursor: "pointer", display: "flex", gap: 12, alignItems: "flex-start" }}
             >
-              <span className="material-symbols-outlined" style={{ fontSize: 28 }} aria-hidden="true">
-                {service.icon || "apps"}
-              </span>
+              <ServiceIcon service={service} size={28} />
               <span>
                 <span style={{ display: "block", fontWeight: 600 }}>{service.name}</span>
                 {service.description && (

@@ -7,6 +7,7 @@ export interface MyService {
   slug: string;
   description?: string | null;
   icon?: string | null;
+  image_url?: string | null;
   open_in_new_tab: boolean;
   url?: string | null;
 }
@@ -88,6 +89,18 @@ export async function createService(input: ServiceInput): Promise<AdminService> 
 
 export async function updateService(id: number, input: ServiceUpdateInput): Promise<AdminService> {
   const { data } = await api.put(`/services/${id}`, input);
+  return data;
+}
+
+export async function uploadServiceImage(id: number, file: File): Promise<AdminService> {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/services/${id}/image`, form);
+  return data;
+}
+
+export async function removeServiceImage(id: number): Promise<AdminService> {
+  const { data } = await api.delete(`/services/${id}/image`);
   return data;
 }
 

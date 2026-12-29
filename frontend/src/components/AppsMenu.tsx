@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useDropdownMenu } from "../hooks/useDropdownMenu";
 import { openService, useMyServices } from "../hooks/useMyServices";
+import ServiceIcon from "./ServiceIcon";
 
 /** Quadradinho da barra do topo: janela suspensa com os servicos externos que a pessoa pode abrir (n8n, Grafana e outros
  * cadastrados na Administracao). Os modulos do proprio sistema ficam so na barra lateral. Sem nenhum servico, o botao
@@ -43,9 +44,7 @@ export default function AppsMenu() {
                 openService(service);
               }}
             >
-              <span className="material-symbols-outlined" style={{ fontSize: 18 }} aria-hidden="true">
-                {service.icon || "apps"}
-              </span>
+              <ServiceIcon service={service} size={18} />
               {service.name}
             </button>
           ))}

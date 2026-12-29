@@ -58,6 +58,7 @@ class ServiceOut(BaseModel):
     upstream_url: str
     description: Optional[str] = None
     icon: Optional[str] = None
+    image_url: Optional[str] = None
     open_in_new_tab: bool
     enabled: bool
     public_paths: list[str] = []
@@ -81,6 +82,7 @@ class ServiceMineOut(BaseModel):
     slug: str
     description: Optional[str] = None
     icon: Optional[str] = None
+    image_url: Optional[str] = None
     open_in_new_tab: bool
     url: Optional[str] = None
 

@@ -4,6 +4,7 @@ import type { CatalogService } from "../../api/services";
 import { extractErrorMessage } from "../../api/client";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../context/ToastContext";
+import ServiceIcon from "../../components/ServiceIcon";
 
 /** Servicos que o sistema sabe instalar. Sem acesso ao Docker, mostra o comando para rodar no servidor. */
 export default function ServiceCatalog({ onInstalled }: { onInstalled: () => void }) {
@@ -57,9 +58,7 @@ export default function ServiceCatalog({ onInstalled }: { onInstalled: () => voi
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <div>
               <div style={{ fontWeight: 600, display: "flex", gap: 8, alignItems: "center" }}>
-                <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">
-                  {item.icon}
-                </span>
+                <ServiceIcon service={item} size={20} />
                 {item.name}
                 {item.registered && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--color-text-muted)" }}>(cadastrado)</span>}
               </div>

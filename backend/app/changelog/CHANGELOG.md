@@ -12,6 +12,13 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.6 - 2026-12-29 - Cada serviço com a sua imagem
+
+- **task com o logo dele:** na lista de serviços e no menu do topo, o task aparece com o próprio logo.
+- **Imagem nos outros serviços:** em **Administração > Serviços > Editar** dá para enviar a imagem (PNG, JPG ou ICO) do n8n, do Grafana e dos demais. Sem imagem, continua o ícone.
+
+![Lista de serviços com o logo do task (dados fictícios)](img/servicos-logos.jpg)
+
 ## 1.65.5 - 2026-12-28 - O task se atualiza sem precisar atualizar o portal
 
 - **Versão nova do task pela própria tela:** em **Administração > Serviços** o portal mostra a versão instalada e, quando sai outra, o botão **Atualizar**. Os quadros e cartões ficam guardados.

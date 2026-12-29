@@ -18,6 +18,8 @@ class Service(Base):
     upstream_url = Column(String, nullable=False)
     description = Column(String, nullable=True)
     icon = Column(String, nullable=True)  # nome de um icone Material Symbols
+    # Imagem enviada pelo administrador (PNG, JPG ou ICO), no lugar do icone
+    image_url = Column(String, nullable=True)
     open_in_new_tab = Column(Boolean, nullable=True)
     enabled = Column(Boolean, nullable=True)
     # Caminhos que passam sem login (como /webhook do n8n), um por linha. Cada um vale com o que vem depois dele

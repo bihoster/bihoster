@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import * as servicesApi from "../../api/services";
 import type { AdminService } from "../../api/services";
-import { extractErrorMessage } from "../../api/client";
+import { assetUrl, extractErrorMessage } from "../../api/client";
 import { useToast } from "../../context/ToastContext";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import ImageUploadField from "../../components/ImageUploadField";
+import ServiceIcon from "../../components/ServiceIcon";
 import KebabMenu from "../../components/KebabMenu";
 import PermissionsPanel from "../../components/reports/PermissionsPanel";
 import { useAccess } from "../../context/AccessContext";
@@ -20,6 +22,11 @@ function ServiceForm({ service, onSaved, onClose }: { service?: AdminService | n
   const [upstream, setUpstream] = useState(service?.upstream_url ?? "");
   const [description, setDescription] = useState(service?.description ?? "");
   const [icon, setIcon] = useState(service?.icon ?? "");
+  // A imagem so vai ao servidor ao salvar: a escolhida agora, ou o pedido para tirar a atual
+  const [image, setImage] = useState<File | null>(null);
+  const [imageRemoved, setImageRemoved] = useState(false);
+  const preview = useMemo(() => (image ? URL.createObjectURL(image) : null), [image]);
+  const currentImage = !imageRemoved && service?.image_url ? assetUrl(service.image_url) : null;
   const [newTab, setNewTab] = useState(service?.open_in_new_tab ?? true);
   const [enabled, setEnabled] = useState(service?.enabled ?? true);
   const [publicPaths, setPublicPaths] = useState((service?.public_paths ?? []).join("\n"));
@@ -48,12 +55,14 @@ function ServiceForm({ service, onSaved, onClose }: { service?: AdminService | n
         enabled,
         public_paths: pathsFromText(publicPaths),
       };
-      if (service) {
-        await servicesApi.updateService(service.id, common);
-        showToast("Serviço atualizado.");
-      } else {
-        await servicesApi.createService({ ...common, slug });
-        showToast("Serviço cadastrado.");
+      const saved = service ? await servicesApi.updateService(service.id, common) : await servicesApi.createService({ ...common, slug });
+      try {
+        if (image) await servicesApi.uploadServiceImage(saved.id, image);
+        else if (imageRemoved && service?.image_url) await servicesApi.removeServiceImage(saved.id);
+        showToast(service ? "Serviço atualizado." : "Serviço cadastrado.");
+      } catch (err: any) {
+        // O servico ja foi salvo: repetir o formulario tentaria cadastrar de novo
+        showToast(`Serviço salvo, mas a imagem não: ${extractErrorMessage(err) || "tente de novo em Editar."}`, "error");
       }
       onSaved();
       onClose();
@@ -99,6 +108,19 @@ function ServiceForm({ service, onSaved, onClose }: { service?: AdminService | n
           Descrição (opcional)
           <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} />
         </label>
+        <ImageUploadField
+          label="Imagem do serviço (opcional)"
+          hint="PNG, JPG ou ICO quadrado, como o favicon do serviço. Sem imagem, vale o ícone abaixo."
+          imageUrl={preview ?? currentImage}
+          onUpload={(file) => {
+            setImage(file);
+            setImageRemoved(false);
+          }}
+          onRemove={() => {
+            setImage(null);
+            setImageRemoved(true);
+          }}
+        />
         <label className="field">
           Ícone (opcional)
           <input className="input" value={icon} onChange={(e) => setIcon(e.target.value)} placeholder="Ex: hub, monitoring, account_tree" />
@@ -211,9 +233,7 @@ export default function ServicesTab() {
             <div key={service.id} className="card" style={{ padding: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <div style={{ fontWeight: 600, display: "flex", gap: 8, alignItems: "center" }}>
-                  <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">
-                    {service.icon || "apps"}
-                  </span>
+                  <ServiceIcon service={service} size={20} />
                   {service.name}
                   {!service.enabled && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--color-text-muted)" }}>(desligado)</span>}
                 </div>
