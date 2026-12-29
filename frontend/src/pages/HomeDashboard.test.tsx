@@ -268,3 +268,18 @@ describe("HomeDashboard", () => {
     expect(screen.queryByText("Financeiro")).toBeNull();
   });
 });
+
+describe("relatorio visto so pelo catalogo", () => {
+  it("nao abre ao clicar, mas permite gerenciar o acesso", async () => {
+    mocks.access = { is_admin: false, global_permissions: ["permissoes.editar"], workspace_permissions: {} };
+    mocks.listReports.mockResolvedValue([{ ...entry(12, "Folha", ""), can_open: false }]);
+    renderDashboard();
+
+    fireEvent.click(await screen.findByText("Folha"));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /mais|opç|ações/i }));
+    expect(screen.getByText("Gerenciar acesso")).toBeTruthy();
+    expect(screen.queryByText("Adicionar aos favoritos")).toBeNull();
+  });
+});

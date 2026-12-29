@@ -17,3 +17,5 @@ class HomeReportEntry(BaseModel):
     display_type: str
     # Importado que ainda nao recebeu acesso nenhum (so o administrador o ve)
     pending: bool = False
+    # Falso para quem so o ve pelo catalogo de relatorios
+    can_open: bool = True

@@ -26,6 +26,7 @@ export default function HomeReportMenu({
   const canEdit = access.canIn("relatorio.editar", ws);
   const canDelete = access.canIn("relatorio.excluir", ws);
   const canManageAccess = access.can("permissoes.editar") || access.canInReport("relatorio.compartilhar", entry.id, ws);
+  const canOpen = entry.can_open !== false;
 
   function item(action: HomeReportAction, icon: string, label: string, close: () => void, danger = false) {
     return (
@@ -42,11 +43,14 @@ export default function HomeReportMenu({
     );
   }
 
+  // Sem poder abrir nem administrar, nao sobra acao nenhuma
+  if (!canOpen && !canManageAccess) return null;
+
   return (
     <KebabMenu>
       {(close) => (
         <>
-          {item("favorite", isFavorite ? "star_half" : "star", isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos", close)}
+          {canOpen && item("favorite", isFavorite ? "star_half" : "star", isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos", close)}
           {canEmail && item("email", "mail", "Enviar por e-mail", close)}
           {canThumbnail && item("thumbnail", "image", "Atualizar miniatura", close)}
           {canEdit && item("edit", "edit", "Editar", close)}

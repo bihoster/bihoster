@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app.core.root_collection import ensure_root_collection
+from app.models.access_grant import AccessGrant
 from app.models.audit_log import AuditLog
 from app.models.report import Report
 from tests.access_helpers import tirar_acesso
@@ -412,3 +413,27 @@ def test_modelos_da_tela_inicial_so_para_quem_tem_permissao(client, db_session):
     assert [(m["kind"], m["reports_count"], m["can"]["refresh"]) for m in modelos.json()] == [("dataset", 1, True)] * 3
     assert client.get("/home/datasets", headers=outro).json() == []
     assert client.get("/home/datasets").status_code == 401
+
+
+def test_quem_tem_o_catalogo_ve_todos_mas_so_abre_o_que_pode(client, db_session):
+    admin, _ = _register_and_login(client)
+    connection = _connection(client, admin)
+    secreta = _workspace(client, admin, "Diretoria")
+    aberta = _workspace(client, admin, "Comercial")
+    _report(client, admin, secreta, connection, "Folha")
+    _report(client, admin, aberta, connection, "Vendas")
+    _imported_report(db_session, connection, "Importado", "pbi-importado")
+    _tirar_acesso_do_grupo_padrao(client, admin, secreta)
+    outro, outro_id = _register_and_login(client, "outro@example.com")
+    db_session.add(AccessGrant(user_id=outro_id, permission_key="relatorio.catalogo"))
+    db_session.commit()
+
+    reports = client.get("/home/reports", headers=outro).json()
+
+    assert [(r["name"], r["can_open"], r["collection_name"], r["pending"]) for r in reports] == [
+        ("Folha", False, "", False),
+        ("Importado", False, "", True),
+        ("Vendas", True, "Comercial", False),
+    ]
+    # O que ela nao abre fica fora das abas de destaque
+    assert [r["name"] for r in client.get("/home/recommended", headers=outro).json()] == ["Vendas"]

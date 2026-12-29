@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.access_engine import effective_access
 from app.core.audit import log_view_once
 from app.core.database import get_db
 from app.core.root_collection import ROOT_KEY
@@ -29,18 +30,19 @@ CANDIDATES = 200
 RECOMMENDED_DAYS = 30
 
 
-def _to_entry(report: Report, folder: Workspace, pending: bool) -> HomeReportEntry:
+def _to_entry(report: Report, folder: Workspace, pending: bool, can_open: bool) -> HomeReportEntry:
     return HomeReportEntry(
         id=report.id,
         name=report.name,
         collection_id=folder.id,
-        # A Raiz e interna: o nome dela nunca aparece na tela
-        collection_name="" if folder.system_key else folder.name,
+        # A Raiz e interna: o nome dela nunca aparece na tela. O de uma coleção que a pessoa nao abre, tambem nao
+        collection_name="" if folder.system_key or not can_open else folder.name,
         collection_icon=folder.icon,
         collection_color=folder.color,
         thumbnail_url=report.thumbnail_url,
         display_type=report.display_type,
         pending=pending,
+        can_open=can_open,
     )
 
 
@@ -71,20 +73,26 @@ class _Visible:
         return self.canonical.get(int(report_id))
 
 
-def _accessible_reports(db: Session, user_id: int) -> _Visible:
+def _accessible_reports(db: Session, user_id: int, with_catalog: bool = False) -> _Visible:
     """Os relatorios que a pessoa ve, pelo acesso as colecoes: os das colecoes que ela acessa e os que aparecem em uma
     coleção dela por vinculo (um relatorio em varias coleções entra uma vez). Relatorio dado direto, sem a colecao, fica fora
     daqui e continua na aba Compartilhados. O administrador ve tambem os importados, que ficam na Raiz.
 
     O mesmo relatorio do Power BI cadastrado em varias colecoes aparece uma vez so. Quem o representa e o cadastro que a
-    pessoa favoritou, se houver, senao o mais antigo que esta numa coleção; abrir um cadastro de qualquer coleção vale para o grupo todo."""
+    pessoa favoritou, se houver, senao o mais antigo que esta numa coleção; abrir um cadastro de qualquer coleção vale para o grupo todo.
+
+    Com `with_catalog`, quem tem o catalogo de relatorios recebe tambem os que nao pode abrir (`can_open` falso), para
+    administrar o acesso deles."""
     workspace_ids = set(get_effective_roles_map(db, user_id))
+    admin = is_platform_admin(db, user_id)
+    access = effective_access(db, user_id) if with_catalog and not admin else None
+    whole_catalog = access is not None and access.has_global("relatorio.catalogo")
     root_id = None
-    if is_platform_admin(db, user_id):
+    if admin or whole_catalog:
         root_id = db.query(Workspace.id).filter(Workspace.system_key == ROOT_KEY).scalar()
-        if root_id is not None:
+        if admin and root_id is not None:
             workspace_ids.add(root_id)
-    if not workspace_ids:
+    if not workspace_ids and not whole_catalog:
         return _Visible({}, {})
 
     # Para cada relatorio vinculado, a primeira coleção vinculada que a pessoa acessa
@@ -98,12 +106,17 @@ def _accessible_reports(db: Session, user_id: int) -> _Visible:
     for report_id, collection_id in links:
         linked_folder.setdefault(report_id, collection_id)
 
-    reports = (
-        db.query(Report)
-        .filter((Report.collection_id.in_(workspace_ids)) | (Report.id.in_(list(linked_folder) or [-1])))
-        .order_by(Report.name, Report.id)
-        .all()
-    )
+    query = db.query(Report)
+    if not whole_catalog:
+        query = query.filter((Report.collection_id.in_(workspace_ids)) | (Report.id.in_(list(linked_folder) or [-1])))
+    reports = query.order_by(Report.name, Report.id).all()
+    openable = {
+        r.id
+        for r in reports
+        if r.collection_id in workspace_ids
+        or r.id in linked_folder
+        or (whole_catalog and access.has_in_report("relatorio.ver", r.id, r.collection_id))
+    }
     # A coleção por onde o relatorio se abre: a dele ou, se ela nao ve essa (ou e a Raiz), a primeira vinculada
     folder_of = {
         r.id: r.collection_id if r.collection_id in workspace_ids and r.collection_id != root_id else linked_folder.get(r.id, r.collection_id)
@@ -128,11 +141,11 @@ def _accessible_reports(db: Session, user_id: int) -> _Visible:
     entries: dict[int, HomeReportEntry] = {}
     canonical: dict[int, int] = {}
     for members in groups.values():
-        chosen = next((r for r in members if r.id in favorite_ids), None) or min(members, key=lambda r: (folder_of[r.id] == root_id, r.id))
+        chosen = next((r for r in members if r.id in favorite_ids and r.id in openable), None) or min(members, key=lambda r: (r.id not in openable, folder_of[r.id] == root_id, r.id))
         folder = folders.get(folder_of[chosen.id])
         if folder is None:
             continue
-        entries[chosen.id] = _to_entry(chosen, folder, chosen.id in pending_ids)
+        entries[chosen.id] = _to_entry(chosen, folder, chosen.id in pending_ids, chosen.id in openable)
         for member in members:
             canonical[member.id] = chosen.id
 
@@ -170,8 +183,8 @@ def record_collection_view(
 
 @router.get("/reports", response_model=list[HomeReportEntry])
 def list_home_reports(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Todos os relatorios que a pessoa ve pelo acesso as colecoes, em ordem de nome."""
-    return _accessible_reports(db, current_user.id).unique()
+    """Todos os relatorios que a pessoa ve pelo acesso as colecoes (ou pelo catalogo), em ordem de nome."""
+    return _accessible_reports(db, current_user.id, with_catalog=True).unique()
 
 
 @router.get("/datasets", response_model=list[ItemRow])

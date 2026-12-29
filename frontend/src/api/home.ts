@@ -10,6 +10,10 @@ export interface HomeReportEntry {
   collection_color: string | null;
   thumbnail_url: string | null;
   display_type: string;
+  /** Importado que ainda nao recebeu acesso nenhum */
+  pending?: boolean;
+  /** Falso para quem so o ve pelo catalogo de relatorios: administra, mas nao abre */
+  can_open?: boolean;
 }
 
 export async function recordCollectionView(workspaceId: number): Promise<void> {

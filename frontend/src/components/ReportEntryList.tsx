@@ -1,5 +1,5 @@
 import type { HomeReportEntry } from "../api/home";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import LazyMount from "./LazyMount";
 import ReportThumbnail from "./ReportThumbnail";
 import type { ViewMode } from "./ViewModeToggle";
@@ -29,6 +29,24 @@ export default function ReportEntryList({
     );
   }
 
+  // Quem so ve o relatorio pelo catalogo nao o abre: o cartao fica sem clique e sem a miniatura, que abriria o relatorio
+  const canOpen = (entry: HomeReportEntry) => entry.can_open !== false;
+
+  function openProps(entry: HomeReportEntry) {
+    if (!canOpen(entry)) return { title: "Você não tem acesso para abrir este relatório" };
+    return {
+      role: "button",
+      tabIndex: 0,
+      onClick: () => onOpen(entry),
+      onKeyDown: (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(entry);
+        }
+      },
+    };
+  }
+
   if (entries.length === 0) {
     return <p style={{ color: "var(--color-text-muted)", fontSize: 14 }}>{emptyMessage}</p>;
   }
@@ -40,23 +58,23 @@ export default function ReportEntryList({
           <div
             key={entry.id}
             className="card report-icon-card"
-            role="button"
-            tabIndex={0}
-            onClick={() => onOpen(entry)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpen(entry);
-              }
-            }}
+            {...openProps(entry)}
           >
             <div className="report-icon-card-preview">
-              <LazyMount unmountWhenHidden placeholder={<div className="skeleton report-icon-card-preview-skeleton" />}>
-                <ReportThumbnail reportId={entry.id} thumbnailUrl={entry.thumbnail_url} />
-              </LazyMount>
-              <div className="report-icon-card-overlay">
-                <span className="material-symbols-outlined">fullscreen</span>
-              </div>
+              {canOpen(entry) ? (
+                <>
+                  <LazyMount unmountWhenHidden placeholder={<div className="skeleton report-icon-card-preview-skeleton" />}>
+                    <ReportThumbnail reportId={entry.id} thumbnailUrl={entry.thumbnail_url} />
+                  </LazyMount>
+                  <div className="report-icon-card-overlay">
+                    <span className="material-symbols-outlined">fullscreen</span>
+                  </div>
+                </>
+              ) : (
+                <span className="material-symbols-outlined" style={{ display: "grid", placeItems: "center", height: "100%", color: "var(--color-text-muted)" }} aria-hidden="true">
+                  lock
+                </span>
+              )}
             </div>
             <div className="report-icon-card-body" style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
@@ -75,17 +93,9 @@ export default function ReportEntryList({
       {entries.map((entry) => (
         <div
           key={entry.id}
-          role="button"
-          tabIndex={0}
           className="card home-page-item"
-          style={{ cursor: "pointer" }}
-          onClick={() => onOpen(entry)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onOpen(entry);
-            }
-          }}
+          style={{ cursor: canOpen(entry) ? "pointer" : "default" }}
+          {...openProps(entry)}
         >
           <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <span className="home-page-item-dot" />
