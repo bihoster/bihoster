@@ -28,7 +28,8 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # SVG de proposito fora da lista -- pode conter <script>/on* embutido e e servido como arquivo
 # estatico da propria origem do app (/static/uploads/...), o que da XSS se alguem abrir o
 # arquivo direto ou algum componente carregar via <object>/<embed> sem sandbox.
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/x-icon", "image/vnd.microsoft.icon"}
+# A extensao gravada sai do tipo, nunca do nome enviado: um "pagina.html" mandado como imagem seria servido como pagina
+ALLOWED_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/x-icon": ".ico", "image/vnd.microsoft.icon": ".ico"}
 MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5MB
 
 
@@ -240,8 +241,7 @@ def _save_upload(file: UploadFile) -> str:
     if file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=400, detail="Formato de imagem nao suportado")
 
-    extension = Path(file.filename or "").suffix or ".png"
-    filename = f"{uuid.uuid4().hex}{extension}"
+    filename = f"{uuid.uuid4().hex}{ALLOWED_IMAGE_TYPES[file.content_type]}"
     destination = UPLOAD_DIR / filename
 
     # Le 1 byte a mais do limite em vez do arquivo inteiro -- um upload de varios GB nao aloca

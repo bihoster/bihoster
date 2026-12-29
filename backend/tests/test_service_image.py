@@ -50,3 +50,11 @@ def test_apagar_o_servico_apaga_a_imagem(client, pasta):
     client.post(f"/services/{service['id']}/image", files={"file": ("a.png", PNG, "image/png")}, headers=admin)
     client.delete(f"/services/{service['id']}", headers=admin)
     assert list(pasta.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["pagina.html", "desenho.svg", "sem-extensao"])
+def test_extensao_gravada_vem_do_tipo_e_nao_do_nome(client, pasta, name):
+    admin = _entrar(client, "admin@example.com")
+    url = f"/services/{_criar(client, admin)['id']}/image"
+    saved = client.post(url, files={"file": (name, PNG, "image/png")}, headers=admin).json()["image_url"]
+    assert saved.endswith(".png")

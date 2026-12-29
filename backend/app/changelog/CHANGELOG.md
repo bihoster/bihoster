@@ -16,6 +16,7 @@ Toda tag nova precisa de uma seção aqui antes de ser criada.
 
 - **task com o logo dele:** na lista de serviços e no menu do topo, o task aparece com o próprio logo.
 - **Imagem nos outros serviços:** em **Administração > Serviços > Editar** dá para enviar a imagem (PNG, JPG ou ICO) do n8n, do Grafana e dos demais. Sem imagem, continua o ícone.
+- **Envio de imagens mais seguro:** o nome do arquivo enviado não decide mais como ele é guardado (vale para logo, favicon e demais imagens).
 
 ![Lista de serviços com o logo do task (dados fictícios)](img/servicos-logos.jpg)
 
