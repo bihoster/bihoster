@@ -12,6 +12,14 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.65.8 - 2026-12-29 - E-mail dos serviços pelo portal
+
+Os serviços instalados pelo portal, como o **task**, podem mandar e-mail usando o envio já configurado em **Administração > E-mail**.
+
+- **A senha não sai do portal:** o serviço monta a mensagem e o portal envia.
+- **Só para quem tem conta ativa:** nenhum serviço consegue mandar e-mail para fora.
+- **Com limite:** há um máximo de envios por minuto e por hora, e cada envio fica na Auditoria.
+
 ## 1.65.7 - 2026-12-29 - Tudo dos relatórios agora no Início
 
 A página **Relatórios** saiu do menu. O que se fazia lá agora é feito no **Início**.

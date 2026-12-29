@@ -56,6 +56,7 @@ from app.routers import (  # noqa: F401
     report_access,
     reports,
     search,
+    service_mail,
     services,
     subscriptions,
     system,
@@ -267,6 +268,7 @@ app.include_router(users.router)
 app.include_router(home.router)
 app.include_router(search.router)
 app.include_router(services.router)
+app.include_router(service_mail.router)
 app.include_router(gateway.router)
 app.include_router(system.router)
 
