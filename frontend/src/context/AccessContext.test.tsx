@@ -128,29 +128,3 @@ describe("AccessProvider", () => {
     erro.mockRestore();
   });
 });
-
-describe("buildAccess - holds (o que o rascunho de permissoes consulta)", () => {
-  it("global e por colecao, pelo nome do escopo", () => {
-    const access = buildAccess(MARIA);
-
-    expect(access.holds("global", "membros.ver")).toBe(true);
-    expect(access.holds("global", "membros.adicionar")).toBe(false);
-    expect(access.holds("3", "relatorio.publicar")).toBe(true);
-    expect(access.holds("5", "relatorio.publicar")).toBe(false);
-    expect(access.holds("9", "colecao.ver")).toBe(false);
-  });
-
-  it("uma permissao de coleção nao vale como global, e uma global nao vale numa coleção", () => {
-    const access = buildAccess(MARIA);
-
-    expect(access.holds("global", "relatorio.publicar")).toBe(false);
-    expect(access.holds("3", "membros.ver")).toBe(false);
-  });
-
-  it("o administrador da plataforma tem tudo em qualquer escopo", () => {
-    const access = buildAccess(ADMIN_ACCESS);
-
-    expect(access.holds("global", "qualquer.coisa")).toBe(true);
-    expect(access.holds("77", "relatorio.excluir")).toBe(true);
-  });
-});

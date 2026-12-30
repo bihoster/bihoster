@@ -1,15 +1,8 @@
 import { useMemo, useState } from "react";
 import type { AccessCatalog, AccessPermission } from "../api/access";
-import type { Workspace } from "../api/workspaces";
-import { GLOBAL_SCOPE, removeScope, scopeKey, setFeature, setScope, togglePermission } from "../utils/accessDraft";
+import { GLOBAL_SCOPE, setFeature, togglePermission } from "../utils/accessDraft";
 import type { Draft } from "../utils/accessDraft";
 import type { Inherited } from "../utils/accessInherited";
-
-const PRESET_LABELS: { key: string; label: string }[] = [
-  { key: "leitor", label: "Leitor" },
-  { key: "editor", label: "Editor" },
-  { key: "administrador", label: "Administrador" },
-];
 
 /** O que a lista mostra dentro de uma seção: uma permissão sozinha, ou um grupo de itens com um interruptor-mestre.
  * No grupo, `items` são todos os itens (o interruptor-mestre age em todos) e `shown` os que passam na pesquisa. */
@@ -73,7 +66,6 @@ interface Props {
   /** Prefixo dos ids dos interruptores, para duas listas na mesma tela não se misturarem */
   idPrefix: string;
   catalog: AccessCatalog;
-  workspaces: Workspace[];
   draft: Draft;
   onChange: (next: Draft) => void;
   /** Falso quando a pessoa ou o grupo já tem tudo */
@@ -83,31 +75,26 @@ interface Props {
   inherited?: Inherited;
   /** Atalho para onde se vê e edita o grupo; sem ele, o aviso de grupo não leva a lugar nenhum */
   onOpenGroups?: () => void;
-  /** Quem recebe as permissões, no texto de "nenhuma coleção" */
-  subjectLabel?: string;
   /** Quem está mexendo só dá e tira o que tem: o que não tem aparece travado, com aviso. Sem isto, tudo é permitido. */
-  allowed?: (scope: string, key: string) => boolean;
+  allowed?: (key: string) => boolean;
 }
 
-/** A lista de permissões: as do sistema todo e as de cada coleção, com atalhos Leitor, Editor e Administrador por
- * coleção. Cada permissão tem o seu interruptor; as que fazem parte de um grupo de itens também podem ser ligadas ou
- * desligadas todas de uma vez pelo interruptor do grupo. Como a lista é grande, as seções vêm fechadas (cada uma mostra
- * quantas permissões tem ligadas) e há uma pesquisa que abre só o que combina. Não guarda nada de permissão: quem usa
- * mantém o rascunho (ver `AccessEditor`, que salva, e a janela de adicionar membro). */
+/** A lista de permissões do sistema todo (o acesso a relatórios é dado em cada relatório, não aqui). Cada permissão tem o
+ * seu interruptor; as que fazem parte de um grupo de itens também podem ser ligadas ou desligadas todas de uma vez pelo
+ * interruptor do grupo. Como a lista é grande, as seções vêm fechadas (cada uma mostra quantas permissões tem ligadas) e há
+ * uma pesquisa que abre só o que combina. Não guarda nada de permissão: quem usa mantém o rascunho (ver `AccessEditor`, que
+ * salva, e a janela de adicionar membro). */
 export default function AccessForm({
   idPrefix,
   catalog,
-  workspaces,
   draft,
   onChange,
   editable = true,
   disabled = false,
   inherited = {},
   onOpenGroups,
-  subjectLabel = "a pessoa",
   allowed = () => true,
 }: Props) {
-  const [toAdd, setToAdd] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const locked = !editable || disabled;
@@ -116,19 +103,9 @@ export default function AccessForm({
   const searching = query.length > 0;
 
   const globalPermissions = useMemo(() => permissions.filter((p) => p.scope === "global"), [permissions]);
-  const workspacePermissions = useMemo(() => permissions.filter((p) => p.scope === "workspace"), [permissions]);
   const globalSections = useMemo(() => sectionsOf(globalPermissions, query), [globalPermissions, query]);
-  const workspaceSections = useMemo(() => sectionsOf(workspacePermissions, query), [workspacePermissions, query]);
 
-  // Mostra as coleções com permissão avulsa no rascunho e as em que a pessoa já recebe algo por grupo
-  const scopes = new Set([...Object.keys(draft), ...Object.keys(inherited)]);
-  scopes.delete(GLOBAL_SCOPE);
-  const activeWorkspaceIds = [...scopes].map(Number).sort((a, b) => a - b);
-  // Só se pode liberar uma coleção que a própria pessoa enxerga
-  const availableWorkspaces = workspaces.filter((w) => !scopes.has(String(w.id)) && allowed(String(w.id), "colecao.ver"));
-  const workspaceName = (workspaceId: number) => workspaces.find((w) => w.id === workspaceId)?.name ?? `Coleção ${workspaceId}`;
-
-  const noResults = searching && globalSections.length === 0 && workspaceSections.length === 0;
+  const noResults = searching && globalSections.length === 0;
 
   function toggleSection(key: string) {
     if (searching) return;
@@ -141,22 +118,14 @@ export default function AccessForm({
   }
 
   function expandAll() {
-    const names = (list: AccessPermission[]) => [...new Set(list.map((p) => p.section))];
-    const keys = [
-      ...names(globalPermissions).map((name) => sectionKey(GLOBAL_SCOPE, name)),
-      ...activeWorkspaceIds.flatMap((id) => names(workspacePermissions).map((name) => sectionKey(scopeKey(id), name))),
-    ];
-    setOpen(new Set(keys));
+    setOpen(new Set(globalPermissions.map((p) => sectionKey(GLOBAL_SCOPE, p.section))));
   }
-
-  // Tem alguma permissao marcada nesta coleção que a pessoa nao tem (e portanto nao pode tirar)?
-  const hasNotHeld = (scope: string) => [...(draft[scope] ?? [])].some((key) => !allowed(scope, key));
 
   function renderRow(scope: string, permission: AccessPermission, child: boolean) {
     const inputId = `${idPrefix}-${scope}-${permission.key}`;
     const fromGroups = inherited[scope]?.[permission.key];
     const checked = Boolean(fromGroups) || (draft[scope]?.has(permission.key) ?? false);
-    const notHeld = !allowed(scope, permission.key);
+    const notHeld = !allowed(permission.key);
     return (
       <div key={permission.key} className={`access-row ${child ? "access-row-child" : ""}`}>
         <div className="access-row-text">
@@ -205,7 +174,7 @@ export default function AccessForm({
     const inputId = `${idPrefix}-${scope}-feature-${entry.feature}`;
     const fixed = new Set(entry.items.filter((item) => inherited[scope]?.[item.key]).map((item) => item.key));
     // O que vem de grupo e o que a pessoa nao tem ficam como estao quando o interruptor-mestre e mexido
-    const locked = new Set([...fixed, ...entry.items.filter((item) => !allowed(scope, item.key)).map((item) => item.key)]);
+    const locked = new Set([...fixed, ...entry.items.filter((item) => !allowed(item.key)).map((item) => item.key)]);
     const isOn = (key: string) => fixed.has(key) || (draft[scope]?.has(key) ?? false);
     const active = entry.items.filter((item) => isOn(item.key)).length;
     const all = active === entry.items.length;
@@ -313,86 +282,6 @@ export default function AccessForm({
         </section>
       )}
 
-      {(!searching || workspaceSections.length > 0) && (
-        <>
-          <h4 className="access-block-title">Por coleção</h4>
-          {activeWorkspaceIds.length === 0 && (
-            <p className="access-empty">Nenhuma coleção liberada. Adicione uma coleção para escolher o que {subjectLabel} pode fazer nela.</p>
-          )}
-          {activeWorkspaceIds.map((workspaceId) => {
-            const scope = scopeKey(workspaceId);
-            const hasInherited = Boolean(inherited[scope]);
-            return (
-              <section key={workspaceId} className="access-card" aria-label={`Permissões em ${workspaceName(workspaceId)}`}>
-                <div className="access-card-head">
-                  <h4 className="access-card-title">{workspaceName(workspaceId)}</h4>
-                  {editable && (
-                    <div className="access-presets" role="group" aria-label="Atalhos">
-                      {PRESET_LABELS.map((preset) => (
-                        <button
-                          key={preset.key}
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          disabled={disabled}
-                          onClick={() =>
-                            // O que já vem de grupo não entra no rascunho (já está ligado e travado), e só entra o que a
-                            // pessoa tem; o que ela não tem e já estava marcado continua como estava
-                            onChange(
-                              setScope(draft, scope, [
-                                ...[...(draft[scope] ?? [])].filter((key) => !allowed(scope, key)),
-                                ...(catalog.presets[preset.key] ?? []).filter((key) => !inherited[scope]?.[key] && allowed(scope, key)),
-                              ]),
-                            )
-                          }
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                      {(draft[scope]?.size ?? 0) > 0 || !hasInherited ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm access-remove"
-                          disabled={disabled || hasNotHeld(scope)}
-                          title={hasNotHeld(scope) ? "Há permissões aqui que você não tem, então não pode tirá-las" : undefined}
-                          onClick={() => onChange(removeScope(draft, scope))}
-                        >
-                          {hasInherited ? "Limpar avulsas" : "Remover coleção"}
-                        </button>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-                <div className="access-grid">{renderList(scope, workspaceSections)}</div>
-              </section>
-            );
-          })}
-        </>
-      )}
-
-      {editable && availableWorkspaces.length > 0 && (
-        <div className="access-add">
-          <select className="input" aria-label="Coleção para adicionar" value={toAdd} onChange={(e) => setToAdd(e.target.value)} disabled={disabled}>
-            <option value="">Escolha uma coleção</option>
-            {availableWorkspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={!toAdd || disabled}
-            onClick={() => {
-              // Entra só com "ver a coleção"; o resto o admin liga ou escolhe por um atalho
-              onChange(setScope(draft, toAdd, (catalog.presets.leitor ?? []).filter((key) => allowed(toAdd, key))));
-              setToAdd("");
-            }}
-          >
-            Adicionar coleção
-          </button>
-        </div>
-      )}
     </>
   );
 }

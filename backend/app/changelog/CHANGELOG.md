@@ -12,6 +12,21 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.66.0 - 2026-12-29 - A coleção só organiza
+
+A coleção passou a servir **só para organizar**. O acesso é dado em cada relatório, a um grupo ou a uma pessoa, em **Gerenciar acesso**.
+
+- **Ninguém perde acesso na atualização:** o que um grupo, uma pessoa ou um convite tinha numa coleção é copiado para cada relatório dela e das subcoleções.
+- **Relatório novo nasce fechado:** sincronizado ou cadastrado à mão, só o administrador o vê até dar o acesso. Pôr um relatório numa coleção não libera ninguém.
+- **Organizar coleções e publicar relatórios:** uma permissão única, para criar, renomear, excluir e ordenar. Ela não abre o conteúdo. **Ela substitui "Criar coleções" e "Ver todas as coleções", que não são convertidas:** quem precisar, além do administrador, deve recebê-la de novo.
+- **Níveis:** **Gerenciar** inclui criar as próprias assinaturas e alertas; **Administrador** inclui as de outras pessoas e excluir o relatório. Quem já tinha Gerenciar pode aparecer como "Personalizado".
+- **Trocar o relatório do Power BI** de um cadastro fica com o administrador, ou com quem já vê o relatório de destino.
+- **Grupos:** para colocar alguém num grupo, é preciso ter o acesso que o grupo dá, inclusive o dos relatórios.
+
+![Nova coleção, sem escolha de quem vê (dados fictícios)](img/colecao-nova-so-organiza.jpg)
+
+![Adicionar membro, sem permissão por coleção (dados fictícios)](img/membro-sem-acesso-por-colecao.jpg)
+
 ## 1.65.8 - 2026-12-29 - E-mail dos serviços pelo portal
 
 Os serviços instalados pelo portal, como o **task**, podem mandar e-mail usando o envio já configurado em **Administração > E-mail**.

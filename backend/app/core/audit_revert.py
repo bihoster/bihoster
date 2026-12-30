@@ -21,12 +21,11 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.core.access_group_legacy import legacy_keys_of_group, set_legacy_keys_of_group
-from app.core.access_roles import get_group_role, remove_group_role, set_group_role
+from app.core.access_roles import get_group_role
 from app.core.workspace_deps import admin_group_lock
 from app.models.audit_log import AuditLog
 from app.models.report import Report
 from app.models.workspace import Group, GroupMember, Workspace
-from app.models.user import UserRole
 
 WORKSPACE_UPDATE = "workspace_update"
 REPORT_UPDATE = "report_update"
@@ -205,11 +204,7 @@ def apply_revert(db: Session, log: AuditLog, change: dict) -> None:
             else:
                 setattr(report, name, v["before"])
     elif kind == ACCESS:
-        group_id, workspace_id, before = change["group_id"], log.workspace_id, change["before"]
-        if before is None:
-            remove_group_role(db, group_id, workspace_id)
-        else:
-            set_group_role(db, group_id, workspace_id, UserRole(before))
+        raise RevertBlocked("A coleção só organiza: o acesso por coleção não vale mais")
     elif kind == GROUP_PERMISSIONS:
         group = db.query(Group).get(change["group_id"])
         if group is not None and group.is_admin_group:

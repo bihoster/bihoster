@@ -6,7 +6,7 @@ import * as emailApi from "../api/emailSettings";
 import { ADMIN_ACCESS, AccessContext, buildAccess } from "../context/AccessContext";
 import { useCanSendByEmail } from "./useCanSendByEmail";
 
-const WS = 7;
+const REL = 7;
 const mocks = vi.hoisted(() => ({ me: null as unknown as MyAccess }));
 
 vi.mock("../api/emailSettings", () => ({ getEmailStatus: vi.fn() }));
@@ -17,10 +17,16 @@ function wrapper({ children }: { children: ReactNode }) {
   return <AccessContext.Provider value={buildAccess(mocks.me)}>{children}</AccessContext.Provider>;
 }
 
-const comExportar: MyAccess = { is_admin: false, global_permissions: [], workspace_permissions: { [String(WS)]: ["colecao.ver", "relatorio.exportar"] } };
-const semExportar: MyAccess = { is_admin: false, global_permissions: [], workspace_permissions: { [String(WS)]: ["colecao.ver", "relatorio.editar"] } };
+const noRelatorio = (...chaves: string[]): MyAccess => ({
+  is_admin: false,
+  global_permissions: [],
+  workspace_permissions: {},
+  report_permissions: { [String(REL)]: chaves },
+});
+const comExportar = noRelatorio("relatorio.ver", "relatorio.exportar");
+const semExportar = noRelatorio("relatorio.ver", "relatorio.editar");
 
-const usar = (workspaceId: number | null = WS) => renderHook(() => useCanSendByEmail(workspaceId), { wrapper });
+const usar = (reportId = REL) => renderHook(() => useCanSendByEmail()(reportId), { wrapper });
 
 beforeEach(() => {
   mocks.me = ADMIN_ACCESS;
@@ -35,7 +41,7 @@ describe("useCanSendByEmail", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 
-  it("quem recebeu a permissao de exportar nesta colecao tambem pode", async () => {
+  it("quem recebeu a permissao de exportar neste relatorio tambem pode", async () => {
     mocks.me = comExportar;
     const { result } = usar();
 
@@ -59,24 +65,16 @@ describe("useCanSendByEmail", () => {
     expect(getEmailStatus).not.toHaveBeenCalled();
   });
 
-  it("a permissao de exportar vale so na colecao em que foi dada", () => {
+  it("a permissao de exportar vale so no relatorio em que foi dada", () => {
     mocks.me = comExportar;
     const { result } = usar(99);
-
-    expect(result.current).toBe(false);
-    expect(getEmailStatus).not.toHaveBeenCalled();
-  });
-
-  it("sem colecao escolhida ninguem pode", () => {
-    mocks.me = comExportar;
-    const { result } = usar(null);
 
     expect(result.current).toBe(false);
   });
 
   it("se a pessoa perde a permissao o envio some, mesmo ja tendo sido liberado antes", async () => {
     mocks.me = comExportar;
-    const { result, rerender } = renderHook(() => useCanSendByEmail(WS), { wrapper });
+    const { result, rerender } = renderHook(() => useCanSendByEmail()(REL), { wrapper });
     await waitFor(() => expect(result.current).toBe(true));
 
     mocks.me = semExportar;

@@ -69,11 +69,13 @@ export default function GroupsPermissionsView({ groups, users, invites, grants, 
   const grantsOf = (group: Group) => grants.find((g) => g.group_id === group.id);
 
   function countOf(group: Group): number {
-    return (grantsOf(group)?.blocks ?? []).reduce((total, block) => total + block.permissions.length, 0);
+    // So as permissoes do sistema todo: o que sobrou gravado por colecao nao vale mais
+    const blocks = grantsOf(group)?.blocks ?? [];
+    return blocks.reduce((total, block) => total + (block.workspace_id === null ? block.permissions.length : 0), 0);
   }
 
   function summaryOf(group: Group) {
-    if (group.is_admin_group) return { label: "Todas as permissões", muted: true, title: "Todas as permissões, em todas as coleções" };
+    if (group.is_admin_group) return { label: "Todas as permissões", muted: true, title: "Todas as permissões, em todos os relatórios" };
     const count = countOf(group);
     if (count === 0) return { label: "Nenhuma permissão", muted: true, title: "Nenhuma permissão" };
     return { label: `${count} ${count === 1 ? "permissão" : "permissões"}`, muted: false, title: undefined };
@@ -82,7 +84,6 @@ export default function GroupsPermissionsView({ groups, users, invites, grants, 
   function heroOf(group: Group) {
     const members = membersOf(group).map((member) => member.name);
     const shown = members.slice(0, MAX_TAGS);
-    const blocks = grantsOf(group)?.blocks ?? [];
     return {
       subtitle: group.is_default
         ? "Grupo padrão: todo usuário cadastrado entra nele"
@@ -93,7 +94,6 @@ export default function GroupsPermissionsView({ groups, users, invites, grants, 
       stats: [
         { label: "Pessoas", value: String(members.length) },
         { label: "Permissões", value: group.is_admin_group ? "Todas" : String(countOf(group)) },
-        { label: "Coleções", value: group.is_admin_group ? "Todas" : String(blocks.filter((b) => b.workspace_id !== null && b.permissions.length > 0).length) },
       ],
     };
   }
@@ -305,7 +305,7 @@ export default function GroupsPermissionsView({ groups, users, invites, grants, 
                 : "Estas permissões valem para todas as pessoas do grupo."
             }
             readOnly={!canGivePermissions}
-            allowed={access.holds}
+            allowed={access.can}
           />
 
           {editing.is_admin_group ? (

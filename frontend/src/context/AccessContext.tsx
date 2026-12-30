@@ -15,12 +15,12 @@ export interface AccessValue {
   canInAny: (key: string) => boolean;
   /** Tem esta permissão nesta conta do Power BI? Vale o que foi dado direto nela ou a permissão geral */
   canInConnection: (key: string, connectionId: number | null | undefined) => boolean;
-  /** Tem esta permissão neste relatório? Vale o que foi dado direto nele ou o que vem da coleção dele */
-  canInReport: (key: string, reportId: number | null | undefined, workspaceId: number | null | undefined) => boolean;
+  /** Tem esta permissão neste relatório? Vale só o que foi dado nele: a coleção só organiza */
+  canInReport: (key: string, reportId: number | null | undefined) => boolean;
+  /** Tem esta permissão em algum relatório? */
+  canInAnyReport: (key: string) => boolean;
   /** Tem alguma destas permissões do sistema todo? */
   canAny: (...keys: string[]) => boolean;
-  /** Tem esta permissão neste escopo do rascunho de permissões ("global" ou o id da coleção)? Só se dá e se tira o que se tem */
-  holds: (scope: string, key: string) => boolean;
   /** Cria TVs ou tem acesso a alguma TV: mostra o módulo Modo TV */
   hasTvAccess: boolean;
   /** Recebeu algum relatório ou modelo direto (por ela ou por um grupo): o módulo Relatórios aparece mesmo sem o catálogo geral */
@@ -58,14 +58,11 @@ export function buildAccess(
     canIn: (key, workspaceId) => isAdmin || (workspaceId != null && (byWorkspace.get(workspaceId)?.has(key) ?? false)),
     canInAny: (key) => isAdmin || [...byWorkspace.values()].some((keys) => keys.has(key)),
     canInConnection: (key, connectionId) => can(key) || (connectionId != null && (byConnection.get(connectionId)?.has(key) ?? false)),
-    canInReport: (key, reportId, workspaceId) =>
-      isAdmin ||
-      (workspaceId != null && (byWorkspace.get(workspaceId)?.has(key) ?? false)) ||
-      (reportId != null && (byReport.get(reportId)?.has(key) ?? false)),
+    canInReport: (key, reportId) => isAdmin || (reportId != null && (byReport.get(reportId)?.has(key) ?? false)),
+    canInAnyReport: (key) => isAdmin || [...byReport.values()].some((keys) => keys.has(key)),
     canAny: (...keys) => keys.some(can),
     hasTvAccess: isAdmin || can("tv.criar") || (me?.tv_access ?? false),
     hasItemGrants,
-    holds: (scope, key) => (scope === "global" ? can(key) : isAdmin || (byWorkspace.get(Number(scope))?.has(key) ?? false)),
     refresh,
   };
 }

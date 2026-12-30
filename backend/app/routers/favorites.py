@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.workspace_deps import get_effective_role, get_effective_roles_map, is_platform_admin
+from app.core.access_engine import effective_access
+from app.core.workspace_deps import is_platform_admin
 from app.models.favorite import Favorite
 from app.models.report import Report
 from app.models.user import User
@@ -25,8 +26,8 @@ def list_favorites(db: Session = Depends(get_db), current_user: User = Depends(g
     # O administrador ve todos, inclusive os importados que ficam na Raiz (fora do mapa de coleções)
     if is_platform_admin(db, current_user.id):
         return reports
-    accessible_workspace_ids = set(get_effective_roles_map(db, current_user.id).keys())
-    return [r for r in reports if r.collection_id in accessible_workspace_ids]
+    access = effective_access(db, current_user.id)
+    return [r for r in reports if access.can_view_report(r.id)]
 
 
 @router.post("/{report_id}", status_code=status.HTTP_201_CREATED)
@@ -38,7 +39,7 @@ def add_favorite(
     report = db.query(Report).get(report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
-    if get_effective_role(db, current_user.id, report.collection_id) is None:
+    if not effective_access(db, current_user.id).can_view_report(report.id):
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
 
     exists = (

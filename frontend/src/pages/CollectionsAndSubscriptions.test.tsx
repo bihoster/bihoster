@@ -29,15 +29,8 @@ function abrir(url: string, globais: string[], carregando = false) {
 }
 
 describe("pagina de Coleções", () => {
-  it("quem pode ver todas as colecoes ve o titulo e a lista", () => {
-    abrir("/collections", ["colecao.todas"]);
-
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Coleções$/);
-    expect(screen.getByTestId("tab-content").textContent).toBe("lista:colecoes");
-  });
-
-  it("quem so pode criar colecao tambem entra, para ter o botao de nova colecao", () => {
-    abrir("/collections", ["colecao.criar"]);
+  it("quem pode organizar colecoes ve o titulo e a lista", () => {
+    abrir("/collections", ["colecao.organizar"]);
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Coleções$/);
     expect(screen.getByTestId("tab-content").textContent).toBe("lista:colecoes");
@@ -67,7 +60,7 @@ describe("pagina de Assinaturas", () => {
   });
 
   it("quem nao pode volta para o inicio", () => {
-    abrir("/subscriptions", ["colecao.todas"]);
+    abrir("/subscriptions", ["colecao.organizar"]);
 
     expect(screen.queryByTestId("inicio")).not.toBeNull();
     expect(screen.queryByTestId("tab-content")).toBeNull();

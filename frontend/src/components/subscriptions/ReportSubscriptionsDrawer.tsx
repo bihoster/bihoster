@@ -246,7 +246,6 @@ export default function ReportSubscriptionsDrawer({
           reportName={reportLabel}
           dynamicNote={dynamic}
           reportId={report.id}
-          workspaceId={workspaceId}
         />
       </>
     );

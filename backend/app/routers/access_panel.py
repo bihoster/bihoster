@@ -209,27 +209,8 @@ def kind_catalog(kind: Kind, _: User = Depends(get_current_user)):
 
 
 def _folder_origins(db: Session, report: Report) -> dict[tuple[str, int], tuple[set[str], list[Origin]]]:
-    """Quem recebe acesso a este relatorio pelas coleções dele (e pelas de cima): para cada pessoa ou grupo, os itens e a origem."""
-    parents = load_parent_map(db)
-    names = {w.id: w.name for w in db.query(Workspace.id, Workspace.name)}
-    folders = [report.collection_id, *folders_of_report(db, report.id)]
-    sources: dict[int, int] = {}  # coleção com a concessao -> coleção do relatorio que a recebe
-    for folder in folders:
-        for source in [folder, *ancestors(parents, folder)]:
-            sources.setdefault(source, folder)
-    result: dict[tuple[str, int], tuple[set[str], list[Origin]]] = {}
-    rows = db.query(AccessGrant).filter(AccessGrant.workspace_id.in_(list(sources) or [-1])).all()
-    for row in rows:
-        subject = ("group", row.group_id) if row.group_id else ("user", row.user_id)
-        keys, origins = result.setdefault(subject, (set(), []))
-        keys.add(row.permission_key)
-        label = names.get(row.workspace_id, str(row.workspace_id))
-        in_folders = row.workspace_id in folders
-        origin = Origin(kind="folder" if in_folders else "inherited", label=label if in_folders else f"Herdado de {label}")
-        if all(o.label != origin.label for o in origins):
-            origins.append(origin)
-    # So interessa quem de fato abre o relatorio por coleção (ver a coleção)
-    return {s: (k, o) for s, (k, o) in result.items() if COLLECTION_VIEW in k}
+    """A colecao so organiza: nenhum acesso chega por ela."""
+    return {}
 
 
 @router.get("/{kind}/{item_id}", response_model=PanelOut)
@@ -574,8 +555,8 @@ def bulk_folders(data: BulkFoldersIn, db: Session = Depends(get_db), current_use
     plan = []
     for report in reports:
         access = effective_access(db, current_user.id)
-        if not access.has_in_report("relatorio.editar", report.id, report.collection_id, folders_of_report(db, report.id)):
-            raise HTTPException(status_code=403, detail=f"Voce nao pode editar o relatorio {report.name}")
+        if not access.has_global("colecao.organizar") and not access.has_in_report("relatorio.editar", report.id):
+            raise HTTPException(status_code=403, detail=f"Voce nao pode mudar as coleções do relatorio {report.name}")
         links = [row[0] for row in db.query(ReportCollection.collection_id).filter(ReportCollection.report_id == report.id).order_by(ReportCollection.id)]
         current = ([] if report.collection_id == root.id else [report.collection_id]) + links
         wanted = [f for f in current if f not in data.remove] + [f for f in data.add if f not in current and f not in data.remove]

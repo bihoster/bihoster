@@ -26,7 +26,7 @@ vi.mock("../context/WorkspaceContext", () => ({
 }));
 vi.mock("../context/ToastContext", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, name: "Admin", email: "admin@empresa.com" } }) }));
-vi.mock("../hooks/useCanSendByEmail", () => ({ useCanSendByEmail: () => mocks.podeEnviarPorEmail }));
+vi.mock("../hooks/useCanSendByEmail", () => ({ useCanSendByEmail: () => () => mocks.podeEnviarPorEmail }));
 vi.mock("../components/SendReportEmailModal", () => ({
   default: ({ report, workspaceId, defaultEmail, onClose }: { report: Report; workspaceId: number; defaultEmail: string; onClose: () => void }) => (
     <div data-testid="modal-email">
@@ -88,6 +88,8 @@ function PaginaDoRelatorio() {
   return <div data-testid="pagina-relatorio">{`${workspaceId}/${reportId}`}</div>;
 }
 
+const DA_COLECAO = ["colecao.ver", "colecao.editar", "colecao.excluir", "colecao.auditoria", "relatorio.publicar", "relatorio.reordenar"];
+
 // O que cada papel antigo faz, escrito como as permissoes de hoje: a pagina decide por elas, nao pelo papel
 const DO_EDITOR = [
   "relatorio.publicar",
@@ -105,7 +107,13 @@ const PERMISSOES_POR_PAPEL: Record<Workspace["role"], string[]> = {
 
 /** A colecao dentro de um roteador de memoria, com a rota da pagina de tela cheia do relatorio */
 function montar(entrada: string | { pathname: string; state?: unknown } = "/collection") {
-  const acesso = buildAccess({ is_admin: false, global_permissions: [], workspace_permissions: { "3": mocks.permissoes } });
+  // Como no servidor: o que e da colecao vem de organizar; o que e do relatorio vem do que foi dado em cada um
+  const acesso = buildAccess({
+    is_admin: false,
+    global_permissions: [],
+    workspace_permissions: { "3": mocks.permissoes.filter((chave) => DA_COLECAO.includes(chave)) },
+    report_permissions: Object.fromEntries(REPORTS.map((r) => [r.id, mocks.permissoes.filter((chave) => !DA_COLECAO.includes(chave))])),
+  });
   return (
     <AccessContext.Provider value={acesso}>
       <MemoryRouter initialEntries={[entrada]}>

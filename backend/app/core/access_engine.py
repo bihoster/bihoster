@@ -1,7 +1,7 @@
 """Calcula o que uma pessoa pode fazer, juntando grupos e permissoes dadas direto a ela.
 
 Regra unica: permissao da pessoa = tudo que vem dos grupos dela + tudo que foi dado a ela, no escopo
-pedido. So soma, nunca nega. Quem e do grupo Administradores tem todas, sem precisar de linhas.
+pedido. So soma, nunca nega. A colecao so organiza: o acesso a um relatorio vem so do que foi dado nele. Quem e do grupo Administradores tem todas, sem precisar de linhas.
 Permissao nenhuma faz alguem virar administrador da plataforma: isso so vem de estar no grupo
 Administradores (ver L-314)."""
 
@@ -12,6 +12,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.access_catalog import (
+    COLLECTION_ORGANIZE,
     COLLECTION_VIEW,
     GLOBAL,
     GLOBAL_KEYS,
@@ -22,7 +23,6 @@ from app.core.access_catalog import (
     REPORT_CAPABLE,
     REPORT_VIEW,
     SERVICE_CAPABLE,
-    WORKSPACE,
     WORKSPACE_KEYS,
     scope_of,
     with_implied,
@@ -30,27 +30,34 @@ from app.core.access_catalog import (
     with_implied_report,
 )
 from app.core.access_presets import model_keys_of_report
-from app.core.folder_tree import inherit_keys, load_parent_map
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_grant import AccessGrant
 from app.models.catalog_sync import PbiDataset
 from app.models.connection_grant import ConnectionGrant
 from app.models.dataset_grant import DatasetGrant
 from app.models.report import Report
-from app.models.report_grant import ReportGrant
+from app.models.report_grant import ReportCollection, ReportGrant
 from app.models.service import ServiceGrant
 from app.models.workspace import GroupMember, Workspace
 
 
+# O que quem organiza pode fazer em qualquer colecao
+ORGANIZE_KEYS = frozenset(
+    {COLLECTION_VIEW, "colecao.editar", "colecao.excluir", "colecao.criar-subpasta", "relatorio.publicar", "relatorio.reordenar"}
+)
+
+
 @dataclass
 class EffectiveAccess:
-    """Permissoes de uma pessoa: as globais e as de cada colecao (id da colecao para as chaves)."""
+    """Permissoes de uma pessoa: as globais, o que ela pode em cada colecao e em cada relatorio.
+
+    `by_workspace` nao e guardado: quem organiza tem ORGANIZE_KEYS em todas, e quem ve um relatorio "ve" as colecoes em
+    que ele aparece (so para chegar nele)."""
 
     is_admin: bool = False
     global_keys: set[str] = field(default_factory=set)
     by_workspace: dict[int, set[str]] = field(default_factory=dict)
-    # O que foi dado direto a um relatorio (id do relatorio para as chaves), de grupos e da pessoa. Nao inclui o que ele
-    # recebe da colecao: isso se soma em report_keys().
+    # O que foi dado a um relatorio (id do relatorio para as chaves), de grupos e da pessoa
     by_report: dict[int, set[str]] = field(default_factory=dict)
     # O que foi dado direto a um modelo semantico (id do modelo para as chaves); soma-se ao que as permissoes gerais dao
     by_dataset: dict[int, set[str]] = field(default_factory=dict)
@@ -68,22 +75,18 @@ class EffectiveAccess:
     def workspace_ids_with(self, key: str) -> set[int]:
         return {wid for wid, keys in self.by_workspace.items() if key in keys}
 
-    def report_keys(self, report_id: int, collection_id: int | None, also_in: Iterable[int] = ()) -> set[str]:
-        """Tudo o que a pessoa pode num relatorio: o que foi dado direto nele somado ao que cada coleção em que ele
-        aparece da para os relatorios (ver a coleção vale ver o relatorio; exportar, assinar... da coleção valem em cada
-        relatorio dela). A colecao do relatorio e as coleções em que ele tambem aparece (`also_in`) valem igual, e as
-        permissoes ja chegam com a heranca das coleções de cima. So soma. O administrador tem tudo."""
-        keys = set(self.by_report.get(report_id, ()))
-        folders = ([collection_id] if collection_id is not None else []) + list(also_in)
-        for folder in folders:
-            from_folder = self.by_workspace.get(folder, set())
-            keys |= {key for key in from_folder if key in REPORT_CAPABLE}
-            if COLLECTION_VIEW in from_folder:
-                keys.add(REPORT_VIEW)
-        return keys
+    def report_keys(self, report_id: int, collection_id: int | None = None, also_in: Iterable[int] = ()) -> set[str]:
+        """Tudo o que a pessoa pode num relatorio: o que foi dado nele. A colecao nao conta (`collection_id` e `also_in`
+        ficam na assinatura para quem chama). O administrador tem tudo."""
+        if self.is_admin:
+            return set(REPORT_CAPABLE)
+        return set(self.by_report.get(report_id, ()))
 
-    def has_in_report(self, key: str, report_id: int, collection_id: int | None, also_in: Iterable[int] = ()) -> bool:
-        return self.is_admin or key in self.report_keys(report_id, collection_id, also_in)
+    def has_in_report(self, key: str, report_id: int, collection_id: int | None = None, also_in: Iterable[int] = ()) -> bool:
+        return self.is_admin or key in self.report_keys(report_id)
+
+    def can_view_report(self, report_id: int) -> bool:
+        return self.has_in_report(REPORT_VIEW, report_id)
 
     def dataset_keys(self, dataset_id: int) -> set[str]:
         """Tudo o que a pessoa pode num modelo: o dado direto nele somado ao que as permissoes gerais dao (quem tem
@@ -159,22 +162,11 @@ def effective_access(db: Session, user_id: int) -> EffectiveAccess:
     )
 
     result = EffectiveAccess()
-    raw_global: set[str] = set()
-    raw_workspace: dict[int, set[str]] = {}
-    for workspace_id, key in [*from_groups, *from_user]:
-        scope = scope_of(key)
-        if scope == GLOBAL and workspace_id is None:
-            raw_global.add(key)
-        elif scope == WORKSPACE and workspace_id is not None:
-            raw_workspace.setdefault(workspace_id, set()).add(key)
-        # linha com escopo trocado (chave de colecao sem colecao, por exemplo) e ignorada
-
+    # So valem as permissoes gerais: o que sobrou gravado por colecao nao da mais nada
+    raw_global = {key for workspace_id, key in [*from_groups, *from_user] if workspace_id is None and scope_of(key) == GLOBAL}
     result.global_keys = set(with_implied(raw_global))
-    result.by_workspace = {wid: set(with_implied(keys)) for wid, keys in raw_workspace.items()}
-    # Uma coleção passa o que tem para as de dentro dela (so soma)
-    result.by_workspace = inherit_keys(result.by_workspace, load_parent_map(db) if result.by_workspace else {})
 
-    # Concessoes dadas direto a relatorios (uma consulta so: da pessoa ou de qualquer grupo dela)
+    # Concessoes dadas a relatorios (uma consulta so: da pessoa ou de qualquer grupo dela)
     my_groups = db.query(GroupMember.group_id).filter(GroupMember.user_id == user_id)
     raw_report: dict[int, set[str]] = {}
     for report_id, key in (
@@ -185,6 +177,7 @@ def effective_access(db: Session, user_id: int) -> EffectiveAccess:
         if key in REPORT_CAPABLE:  # linha com item que nao vale num relatorio e ignorada
             raw_report.setdefault(report_id, set()).add(key)
     result.by_report = {rid: set(with_implied_report(keys)) for rid, keys in raw_report.items()}
+    result.by_workspace = _collections_of(db, result)
 
     # Concessoes dadas direto a modelos semanticos
     raw_dataset: dict[int, set[str]] = {}
@@ -237,6 +230,28 @@ def effective_access(db: Session, user_id: int) -> EffectiveAccess:
         if key in SERVICE_CAPABLE:
             raw_service.setdefault(service_id, set()).add(key)
     result.by_service = raw_service
+    return result
+
+
+def _collections_of(db: Session, access: EffectiveAccess) -> dict[int, set[str]]:
+    """O que a pessoa pode em cada colecao: organizar (todas), ver a auditoria (todas) e enxergar as que tem relatorio dela."""
+    everywhere: set[str] = set()
+    if COLLECTION_ORGANIZE in access.global_keys:
+        everywhere |= ORGANIZE_KEYS
+    if "auditoria.ver" in access.global_keys:
+        everywhere |= {COLLECTION_VIEW, "colecao.auditoria"}
+    result: dict[int, set[str]] = {}
+    if everywhere:
+        result = {row.id: set(everywhere) for row in db.query(Workspace.id).filter(Workspace.system_key.is_(None)).all()}
+    visible = [rid for rid, keys in access.by_report.items() if REPORT_VIEW in keys]
+    if visible:
+        folders = db.query(Report.collection_id).filter(Report.id.in_(visible)).union(
+            db.query(ReportCollection.collection_id).filter(ReportCollection.report_id.in_(visible))
+        )
+        real = {row.id for row in db.query(Workspace.id).filter(Workspace.system_key.is_(None)).all()}
+        for (folder,) in folders.all():
+            if folder in real:
+                result.setdefault(folder, set()).add(COLLECTION_VIEW)
     return result
 
 

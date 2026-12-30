@@ -16,7 +16,7 @@ export interface PanelEntry {
   picture_url: string | null;
   /** Itens dados direto neste item (e o que se edita) */
   permissions: string[];
-  /** O que a pessoa ou o grupo pode ao todo (direto mais coleções) */
+  /** O que a pessoa ou o grupo pode ao todo (o que foi dado neste item) */
   effective: string[];
   preset: string | null;
   origins: Origin[];

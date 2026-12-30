@@ -42,8 +42,7 @@ def _corpo(email, colecao):
     return {
         "email": email,
         "blocks": [
-            {"workspace_id": colecao, "permissions": ["relatorio.publicar"]},
-            {"workspace_id": None, "permissions": ["ia.usar"]},
+            {"workspace_id": None, "permissions": ["ia.usar", "tv.criar"]},
         ],
     }
 
@@ -53,7 +52,7 @@ def test_quem_ja_tem_conta_recebe_na_hora_e_soma_com_o_que_tinha(client, admin, 
     pessoa_id = next(u["id"] for u in usuarios if u["email"] == "pessoa@example.com")
     client.put(
         f"/access/users/{pessoa_id}",
-        json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.excluir"]}]},
+        json={"blocks": [{"workspace_id": None, "permissions": ["colecao.organizar"]}]},
         headers=admin,
     )
 
@@ -61,15 +60,14 @@ def test_quem_ja_tem_conta_recebe_na_hora_e_soma_com_o_que_tinha(client, admin, 
 
     assert resp.status_code == 200 and resp.json() == {"status": "applied"}
     meu = client.get("/access/me", headers=pessoa).json()
-    assert meu["global_permissions"] == ["ia.usar"]
-    assert set(meu["workspace_permissions"][str(colecao)]) == {"colecao.ver", "relatorio.excluir", "relatorio.publicar"}
+    assert set(meu["global_permissions"]) == {"ia.usar", "tv.criar", "colecao.organizar"}
 
 
 def test_repetir_nao_duplica(client, admin, pessoa, colecao, db_session):
     for _ in range(2):
         client.post("/access/by-email", json=_corpo("pessoa@example.com", colecao), headers=admin)
-    # ver a coleção, publicar e ia.usar
-    assert db_session.query(AccessGrant).filter(AccessGrant.user_id.isnot(None)).count() == 3
+    # ia.usar e tv.criar
+    assert db_session.query(AccessGrant).filter(AccessGrant.user_id.isnot(None)).count() == 2
 
 
 def test_sem_convite_nao_reserva_nada(client, admin, colecao):
@@ -86,8 +84,7 @@ def test_convidado_recebe_as_permissoes_ao_se_cadastrar(client, admin, colecao):
     novo = _headers(client, "novo@example.com")  # o cadastro consome o convite
 
     meu = client.get("/access/me", headers=novo).json()
-    assert meu["global_permissions"] == ["ia.usar"]
-    assert meu["workspace_permissions"][str(colecao)] == ["colecao.ver", "relatorio.publicar"]
+    assert sorted(meu["global_permissions"]) == ["ia.usar", "tv.criar"]
 
 
 def test_convite_cancelado_leva_as_permissoes_junto(client, admin, colecao, db_session):
@@ -122,8 +119,8 @@ def test_com_outro_convite_vivo_as_permissoes_ficam(client, admin, colecao, db_s
 
     client.delete(f"/groups/{g1}/invites/{convite}", headers=admin)
 
-    # ver a coleção, publicar e ia.usar continuam reservados
-    assert db_session.query(AccessInviteGrant).count() == 3
+    # ia.usar e tv.criar continuam reservados
+    assert db_session.query(AccessInviteGrant).count() == 2
 
 
 def test_colecao_excluida_limpa_a_reserva(client, admin, colecao, db_session):

@@ -7,6 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.conftest import dar_na_colecao
+
 from app.core import dataset_security, powerbi as powerbi_core
 from app.models.catalog_sync import DatasetRoleGrant, PbiDataset
 from app.models.report import Report
@@ -32,11 +34,7 @@ def cena(client, db_session):
     db_session.commit()
     # Todos veem a colecao para poder abrir os relatorios
     grupo_padrao = db_session.query(Group).filter(Group.is_default.is_(True)).one()
-    client.put(
-        f"/access/groups/{grupo_padrao.id}",
-        json={"blocks": [{"workspace_id": workspace["id"], "permissions": ["colecao.ver"]}]},
-        headers=admin,
-    )
+    dar_na_colecao(db_session, workspace["id"], ["colecao.ver"], group_id=grupo_padrao.id)
     return {
         "admin": admin, "ana": ana, "beto": beto, "caio": caio, "workspace": workspace, "rel1": rel1, "rel2": rel2,
         "ds1": ds1, "ds2": ds2, "regional": regional, "nacional": nacional,

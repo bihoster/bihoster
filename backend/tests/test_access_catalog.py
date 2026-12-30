@@ -36,13 +36,13 @@ def test_atalhos_so_usam_permissoes_de_colecao_do_catalogo():
 
 def test_administracao_tem_os_itens_delegaveis_e_nao_a_atualizacao_do_sistema():
     keys = {p.key for p in CATALOG if p.scope == GLOBAL}
-    assert {"membros.adicionar", "grupos.criar", "permissoes.editar", "colecao.criar", "auditoria.reverter"} <= keys
+    assert {"membros.adicionar", "grupos.criar", "permissoes.editar", "colecao.organizar", "auditoria.reverter"} <= keys
     # Aplicar a atualização do servidor fica só com o administrador da plataforma
     assert not any("atualizar-sistema" in key or key == "sistema.aplicar" for key in keys)
 
 
 def test_exigencias_em_cadeia_da_administracao():
-    # Dar permissões exige poder ver membros e grupos; criar coleção exige ver todas
+    # Dar permissões exige poder ver membros e grupos; organizar não exige nada
     assert set(with_implied(["permissoes.editar"])) == {"permissoes.editar", "membros.ver", "grupos.ver"}
-    assert set(with_implied(["colecao.criar"])) == {"colecao.criar", "colecao.todas"}
+    assert set(with_implied(["colecao.organizar"])) == {"colecao.organizar"}
     assert set(with_implied(["membros.adicionar"])) == {"membros.adicionar", "membros.ver"}

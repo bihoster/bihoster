@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.conftest import dar_na_colecao
 from app.core import access_catalog, dataset_access, powerbi as powerbi_core
 from app.core.access_engine import effective_access
 from app.core.root_collection import ensure_root_collection
@@ -248,31 +249,17 @@ class TestPainel:
 
     def test_lista_quem_tem_acesso_com_preset_e_origem(self, client, db_session, cena):
         client.put(f"/access-panel/report/{cena['r3'].id}/user/{cena['ana_id']}", json={"permissions": ["relatorio.ver", "relatorio.exportar", "relatorio.editar"]}, headers=cena["admin"])
+        # O que sobrou gravado na colecao nao aparece mais como origem de acesso
         db_session.add(AccessGrant(group_id=cena["outro"].id, workspace_id=cena["financeiro"].id, permission_key="colecao.ver"))
-        db_session.add(AccessGrant(user_id=cena["beto_id"], workspace_id=cena["financeiro"].id, permission_key="colecao.ver"))
         db_session.commit()
 
         dados = self._painel(client, cena, "report", cena["r3"].id).json()
 
         entradas = {(e["subject_kind"], e["name"]): e for e in dados["entries"]}
-        assert set(entradas) == {("user", "Ana"), ("group", "Diretoria"), ("user", "Beto")}
+        assert set(entradas) == {("user", "Ana")}
         assert entradas[("user", "Ana")]["preset"] == "personalizado" and entradas[("user", "Ana")]["origins"] == [{"kind": "direct", "label": "Direto"}]
-        assert entradas[("group", "Diretoria")]["origins"] == [{"kind": "folder", "label": "Financeiro"}]
-        assert entradas[("group", "Diretoria")]["effective"] == ["relatorio.ver"] and entradas[("group", "Diretoria")]["permissions"] == []
         assert [p["key"] for p in dados["presets"]] == ["ver", "exportar", "gerenciar", "administrar"]
         assert dados["can_manage"] is True
-
-    def test_a_origem_herdada_vem_da_pasta_de_cima(self, client, db_session, cena):
-        pai = Workspace(name="Diretoria geral", slug="diretoria-geral")
-        db_session.add(pai)
-        db_session.commit()
-        cena["financeiro"].parent_id = pai.id
-        db_session.add(AccessGrant(group_id=cena["grupo"].id, workspace_id=pai.id, permission_key="colecao.ver"))
-        db_session.commit()
-
-        entradas = {e["name"]: e for e in self._painel(client, cena, "report", cena["r3"].id).json()["entries"]}
-
-        assert entradas["Turma de dados"]["origins"] == [{"kind": "inherited", "label": "Herdado de Diretoria geral"}]
 
     def test_o_preset_grava_os_itens_e_o_painel_reconhece_de_volta(self, client, cena):
         for preset, esperado in (("ver", ["relatorio.ver"]), ("exportar", ["relatorio.exportar", "relatorio.ver"])):
@@ -584,8 +571,8 @@ class TestPainelDaPessoaSemLimite:
         db_session.add(colecao)
         db_session.commit()
         db_session.bulk_save_objects([Report(collection_id=colecao.id, name=f"Rel {i:04d}", pbi_workspace_id="w", pbi_report_id=f"r{i}") for i in range(2100)])
-        db_session.add(AccessGrant(user_id=cena["ana_id"], workspace_id=colecao.id, permission_key="colecao.ver"))
         db_session.commit()
+        dar_na_colecao(db_session, colecao.id, ["colecao.ver"], user_id=cena["ana_id"])
 
         primeira = client.get(f"/report-access/person/{cena['ana_id']}", params={"page_size": 100}, headers=cena["admin"]).json()
         ultima = client.get(f"/report-access/person/{cena['ana_id']}", params={"page_size": 100, "page": 21}, headers=cena["admin"]).json()

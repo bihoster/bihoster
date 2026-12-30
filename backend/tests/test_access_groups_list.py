@@ -28,7 +28,7 @@ def test_traz_todos_os_grupos_com_as_permissoes_de_cada_um(client, admin):
     vazio = client.post("/groups/", json={"name": "Vazio"}, headers=admin).json()["id"]
     client.put(
         f"/access/groups/{comercial}",
-        json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.editar"]}, {"workspace_id": None, "permissions": ["ia.usar"]}]},
+        json={"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}]},
         headers=admin,
     )
 
@@ -40,7 +40,7 @@ def test_traz_todos_os_grupos_com_as_permissoes_de_cada_um(client, admin):
     assert por_id[vazio]["blocks"] == []
     blocos = {b["workspace_id"]: b["permissions"] for b in por_id[comercial]["blocks"]}
     assert blocos[None] == ["ia.usar"]
-    assert blocos[colecao] == ["colecao.ver", "relatorio.editar"]
+    assert colecao not in blocos  # a coleção só organiza
     assert por_id[comercial]["editable"] is True
 
 

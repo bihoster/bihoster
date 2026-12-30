@@ -59,7 +59,7 @@ const RELATORIO = makeReport(34, { name: "Vendas e Inclusoes", collection_id: 3 
 
 /** `historico` e a pilha de enderecos; `indice` qual deles esta aberto (por padrao o ultimo) */
 function abrir(historico: string[], indice = historico.length - 1) {
-  const me: MyAccess = { is_admin: false, global_permissions: [], workspace_permissions: { "3": mocks.permissoes } };
+  const me: MyAccess = { is_admin: false, global_permissions: [], workspace_permissions: {}, report_permissions: { "34": mocks.permissoes } };
   return render(
     <AccessContext.Provider value={buildAccess(me)}>
     <MemoryRouter initialEntries={historico} initialIndex={indice}>
@@ -86,7 +86,7 @@ function abrir(historico: string[], indice = historico.length - 1) {
 
 beforeEach(() => {
   mocks.canUseChat = true;
-  mocks.permissoes = ["colecao.ver"];
+  mocks.permissoes = ["relatorio.ver"];
   document.title = "BIHoster";
   mocks.selectWorkspace.mockReset();
   mocks.access = { canSubscribe: false, allowedDomains: [] };
@@ -184,8 +184,8 @@ describe("ReportFullscreen - sair", () => {
 });
 
 describe("ReportFullscreen - exportar", () => {
-  it("quem pode exportar na colecao ve o botao com PDF e imagem liberados", async () => {
-    mocks.permissoes = ["colecao.ver", "relatorio.exportar"];
+  it("quem pode exportar no relatorio ve o botao com PDF e imagem liberados", async () => {
+    mocks.permissoes = ["relatorio.ver", "relatorio.exportar"];
     abrir(["/collection/3/report/34"]);
 
     expect(await screen.findByRole("button", { name: "Exportar (com arquivo)" })).toBeTruthy();

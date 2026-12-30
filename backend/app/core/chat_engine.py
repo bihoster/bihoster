@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core import ai_providers, ai_report_settings, chat_dataset, chat_images
 from app.core.ai_providers import AIError
 from app.core.chat_dataset import ChatDataError, ChatQueryResult
-from app.core.workspace_deps import get_effective_roles_map
+from app.core.access_engine import effective_access
 from app.models.ai_provider import AIProvider
 from app.models.ai_report_settings import AIReportSettings
 from app.models.powerbi_connection import PowerBIConnection
@@ -168,15 +168,16 @@ def resolve_chat_provider(db: Session) -> ChatProvider:
 def list_candidate_reports(db: Session, user_id: int) -> list[Candidate]:
     """Relatorios com dataset e conta do Power BI nas colecoes que a pessoa pode ver. Ficam de fora os relatorios
     novos que o admin ainda nao revisou (`pending`); os de antes da revisao (sem estado) continuam abertos."""
-    roles = get_effective_roles_map(db, user_id)
-    if not roles:
-        return []
+    access = effective_access(db, user_id)
+    query_filter = [Report.id.in_(list(access.reports_with("relatorio.ver")) or [-1])]
+    if access.is_admin:
+        query_filter = [Workspace.system_key.is_(None)]
     rows = (
         db.query(Report, Workspace.name)
         .join(Workspace, Workspace.id == Report.collection_id)
         .outerjoin(AIReportSettings, AIReportSettings.report_id == Report.id)
         .filter(
-            Report.collection_id.in_(list(roles)),
+            *query_filter,
             Report.pbi_dataset_id.isnot(None),
             Report.powerbi_connection_id.isnot(None),
             or_(

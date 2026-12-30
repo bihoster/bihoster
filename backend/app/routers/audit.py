@@ -14,7 +14,7 @@ from app.core.audit_revert import parse_change, summarize
 from app.core.database import get_db
 from app.core.analytics_access import require_analytics_view
 from app.core.access_deps import require_global_permission, require_workspace_permission
-from app.core.access_engine import can_global, can_in_workspace
+from app.core.access_engine import can_global, can_in_workspace, effective_access
 from app.core.access_group_legacy import CONTROLLED_KEYS, expand_legacy_keys
 from app.core.access_guard import check_can_change_grants, check_can_leave_admin_group_alone, current_keys_by_scope
 from app.core.access_roles import group_workspace_keys, keys_of_role
@@ -442,7 +442,10 @@ def _check_can_undo(db: Session, user: User, entry: AuditLog, change: dict) -> N
     if kind in (audit_revert.WORKSPACE_UPDATE, audit_revert.REPORT_UPDATE):
         key = "colecao.editar" if kind == audit_revert.WORKSPACE_UPDATE else "relatorio.editar"
         # Coleção apagada: o registro perde o vínculo e não há o que desfazer; segue para a resposta "não há o que reverter"
-        allowed = entry.workspace_id is None or can_in_workspace(db, user.id, key, entry.workspace_id)
+        if kind == audit_revert.REPORT_UPDATE and entry.entity_id:
+            allowed = effective_access(db, user.id).has_in_report(key, int(entry.entity_id))
+        else:
+            allowed = entry.workspace_id is None or can_in_workspace(db, user.id, key, entry.workspace_id)
     elif kind == audit_revert.GROUP_MEMBER:
         allowed = can_global(db, user.id, "grupos.participantes")
     else:  # acesso de grupo numa colecao e permissoes de grupo

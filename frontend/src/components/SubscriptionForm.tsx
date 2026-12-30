@@ -11,7 +11,6 @@ export default function SubscriptionForm({
   availablePages,
   reportName,
   reportId = null,
-  workspaceId = null,
   saving,
   error,
   onSubmit,
@@ -24,7 +23,6 @@ export default function SubscriptionForm({
   reportName: string;
   /** O relatorio da assinatura (para saber se a pessoa pode dar acesso a ele) */
   reportId?: number | null;
-  workspaceId?: number | null;
   saving: boolean;
   error: string | null;
   onSubmit: (input: SubscriptionInput) => void;
@@ -52,7 +50,6 @@ export default function SubscriptionForm({
         availablePages={availablePages}
         reportName={reportName}
         reportId={reportId}
-        workspaceId={workspaceId}
       />
       {error && (
         <p className="auth-error" role="alert">

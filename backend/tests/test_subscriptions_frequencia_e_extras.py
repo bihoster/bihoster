@@ -376,7 +376,7 @@ class TestApiResumoEAcesso:
         assert len(self._grants(db_session, rel["id"])) == 1
         # quem ja ve pela colecao (todos veem a A) nao ganha linha
         _criar(client, cenario, recipients=["recebe@empresa.com"], grant_view_access=True)
-        assert self._grants(db_session, cenario.rel_a["id"]) == []
+        assert [g for g in self._grants(db_session, cenario.rel_a["id"]) if g.user_id is not None] == []
 
     def test_quem_nao_pode_compartilhar_o_relatorio_nao_da_acesso(self, client, cenario, db_session):
         # a `pessoa` edita a colecao A, mas isso nao inclui compartilhar relatorio

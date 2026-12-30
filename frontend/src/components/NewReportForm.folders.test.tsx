@@ -128,7 +128,7 @@ describe("NewReportForm: pagina de capa", () => {
     mocks.listPages.mockResolvedValue([{ name: "p1", display_name: "Resumo" }, { name: "p2", display_name: "Vendas por região" }]);
     mocks.refreshThumbnail.mockResolvedValue({ job_id: "j1" });
     mocks.thumbnailStatus.mockResolvedValue({ status: "done", message: "", progress: 100 });
-    const onCreated = renderForm({ workspace_permissions: { "1": ["relatorio.editar", "relatorio.miniatura"] } });
+    const onCreated = renderForm({ report_permissions: { "10": ["relatorio.editar", "relatorio.miniatura"] } });
 
     await screen.findByRole("option", { name: "Vendas por região" });
     fireEvent.change(screen.getByLabelText(/Página de capa/), { target: { value: "p2" } });

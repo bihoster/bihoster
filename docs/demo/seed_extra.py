@@ -1,7 +1,7 @@
 """Completa os dados de demonstracao com o que as telas mais novas precisam.
 
 Roda depois do seed_demo.py, no banco temporario da demonstracao (run_demo.py precisa estar rodando). Cria pessoas,
-grupos, pastas dentro de colecoes, um relatorio em varias pastas, permissoes por relatorio e por conta, o horario de um
+grupos, subcolecoes, um relatorio em varias colecoes, permissoes por relatorio e por conta, o horario de um
 relatorio, funcoes de RLS de um modelo, assinaturas e alertas. Tudo ficticio, nenhum e-mail sai da maquina.
 
 Uso: python docs/demo/seed_extra.py"""
@@ -144,14 +144,14 @@ def main():
     folders = {workspace["name"]: workspace["id"] for workspace in call("GET", "/workspaces/")[1]}
     for parent, names in SUBFOLDERS.items():
         for name in names:
-            status, data = call("POST", "/workspaces/", {"name": name, "parent_id": folders[parent], "everyone_can_view": True})
-            must(status, f"pasta {name}", data)
+            status, data = call("POST", "/workspaces/", {"name": name, "parent_id": folders[parent]})
+            must(status, f"subcoleção {name}", data)
             folders[name] = data["id"]
 
-    # Relatorios em varias pastas
+    # Relatorios em varias colecoes
     for report_id, owner, extra in [(1, "Comercial", ["Vendas", "Campanhas"]), (2, "Comercial", ["Vendas"]), (3, "Financeiro", ["Planejamento"])]:
         body = {"collection_ids": [folders[owner]] + [folders[name] for name in extra]}
-        must(*call("PUT", f"/workspaces/{folders[owner]}/reports/{report_id}/folders", body)[:1], f"pastas do relatorio {report_id}")
+        must(*call("PUT", f"/workspaces/{folders[owner]}/reports/{report_id}/folders", body)[:1], f"colecoes do relatorio {report_id}")
 
     # Permissoes por relatorio e por conta do Power BI
     grants = [
@@ -160,6 +160,10 @@ def main():
         (1, "user", people["elisa.prado@example.com"], "ver"),
         (3, "group", groups["Diretoria"], "exportar"),
         (3, "user", people["ana.souza@example.com"], "gerenciar"),
+        (2, "group", groups["Comercial"], "exportar"),
+        (4, "group", groups["Diretoria"], "exportar"),
+        (4, "user", people["carla.mendes@example.com"], "ver"),
+        (5, "group", groups["Dados"], "ver"),
     ]
     for report_id, kind, subject_id, preset in grants:
         status, data = call("PUT", f"/access-panel/report/{report_id}/{kind}/{subject_id}", {"preset": preset})
@@ -220,7 +224,7 @@ def main():
 
     seed_ai_usage()
 
-    print("Dados extras criados: 5 pessoas, 3 grupos, 5 pastas, 27 assinaturas, 9 alertas e o consumo da IA.")
+    print("Dados extras criados: 5 pessoas, 3 grupos, 5 subcoleções, 27 assinaturas, 9 alertas e o consumo da IA.")
 
 
 if __name__ == "__main__":

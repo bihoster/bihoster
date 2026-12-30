@@ -5634,23 +5634,6 @@ table.table tr:last-child td {
   margin: 0;
 }
 
-.access-block-title {
-  margin: 8px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.access-presets {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.access-remove {
-  color: var(--color-danger, #c0392b);
-}
-
 /* As permissões ficam numa lista só, uma embaixo da outra, cada uma com o seu interruptor liga e desliga */
 .access-grid {
   display: flex;
@@ -5812,17 +5795,6 @@ table.table tr:last-child td {
   display: block;
   font-size: 12px;
   color: var(--color-text-muted);
-}
-
-.access-add {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.access-add .input {
-  flex: 1 1 220px;
-  min-width: 0;
 }
 
 /* --- Relatório de permissões: filtros em linha e uma etiqueta por permissão, com a origem ao lado. --- */

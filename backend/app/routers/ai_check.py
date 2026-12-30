@@ -3,10 +3,10 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.access_engine import effective_access
 from app.core import chat_dataset
 from app.core.access_deps import require_global_permission
 from app.core.database import get_db
-from app.core.workspace_deps import get_effective_role
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
 from app.models.user import User
@@ -25,7 +25,7 @@ def check_report_for_chat(
     Serve para validar um relatorio de verdade antes de o chat existir. Quem pede precisa gerenciar
     a IA e tambem ter acesso a colecao do relatorio."""
     report = db.query(Report).get(report_id)
-    if report is None or get_effective_role(db, current_user.id, report.collection_id) is None:
+    if report is None or not effective_access(db, current_user.id).can_view_report(report.id):
         # Mesma resposta para "nao existe" e "sem acesso": nao revela que o relatorio existe
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
 

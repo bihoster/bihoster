@@ -79,15 +79,14 @@ def _blocks(rows) -> list[GrantBlock]:
     return [GrantBlock(workspace_id=wid, permissions=by_scope[wid]) for wid in ordered]
 
 
-def _replace(db: Session, subject: dict, update: GrantsUpdate) -> None:
-    workspace_ids = {b.workspace_id for b in update.blocks if b.workspace_id is not None}
-    if workspace_ids:
-        found = {row.id for row in db.query(Workspace.id).filter(Workspace.id.in_(workspace_ids), Workspace.system_key.is_(None)).all()}
-        missing = workspace_ids - found
-        if missing:
-            raise HTTPException(status_code=404, detail="Colecao nao encontrada")
+NO_COLLECTION_GRANTS = "A coleção só organiza. Dê o acesso no relatório."
 
-    db.query(AccessGrant).filter_by(**subject).delete(synchronize_session=False)
+
+def _replace(db: Session, subject: dict, update: GrantsUpdate) -> None:
+    if any(b.workspace_id is not None and b.permissions for b in update.blocks):
+        raise HTTPException(status_code=400, detail=NO_COLLECTION_GRANTS)
+
+    db.query(AccessGrant).filter_by(**subject).filter(AccessGrant.workspace_id.is_(None)).delete(synchronize_session=False)
     for block in update.blocks:
         for key in block.permissions:
             db.add(AccessGrant(**subject, workspace_id=block.workspace_id, permission_key=key))
@@ -107,11 +106,8 @@ def grant_by_email(
 ):
     """Usado ao adicionar um membro: soma as permissões avulsas às que a pessoa já tem (nunca tira). Sem conta
     ainda, só aceita se houver convite pendente para o e-mail, e as permissões ficam reservadas nele."""
-    workspace_ids = {b.workspace_id for b in data.blocks if b.workspace_id is not None}
-    if workspace_ids:
-        found = {row.id for row in db.query(Workspace.id).filter(Workspace.id.in_(workspace_ids), Workspace.system_key.is_(None)).all()}
-        if workspace_ids - found:
-            raise HTTPException(status_code=404, detail="Coleção não encontrada")
+    if any(b.workspace_id is not None and b.permissions for b in data.blocks):
+        raise HTTPException(status_code=400, detail=NO_COLLECTION_GRANTS)
 
     user = db.query(User).filter(User.email == data.email).first()
     if user:
@@ -156,7 +152,7 @@ def grant_by_email(
 def list_groups_grants(db: Session = Depends(get_db), _=Depends(require_global_permission("grupos.ver"))):
     """As permissões de todos os grupos de uma vez, para a visão por grupo da aba Membros e permissões."""
     by_group: dict[int, list[AccessGrant]] = {}
-    for row in db.query(AccessGrant).filter(AccessGrant.group_id.isnot(None)).all():
+    for row in db.query(AccessGrant).filter(AccessGrant.group_id.isnot(None), AccessGrant.workspace_id.is_(None)).all():
         by_group.setdefault(row.group_id, []).append(row)
     groups = db.query(Group).order_by(Group.is_admin_group.desc(), Group.is_default.desc(), Group.name).all()
     return GroupsGrantsOut(
@@ -172,7 +168,7 @@ def get_group_grants(group_id: int, db: Session = Depends(get_db), _=Depends(req
     group = db.query(Group).get(group_id)
     if not group:
         raise HTTPException(status_code=404, detail="Grupo nao encontrado")
-    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group_id).all()
+    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group_id, AccessGrant.workspace_id.is_(None)).all()
     return GrantsOut(blocks=_blocks(rows), editable=not group.is_admin_group)
 
 
@@ -200,7 +196,7 @@ def put_group_grants(
         entity_id=str(group_id),
         details=f"{group.name}: {_summary(data)}",
     )
-    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group_id).all()
+    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group_id, AccessGrant.workspace_id.is_(None)).all()
     return GrantsOut(blocks=_blocks(rows), editable=True)
 
 
@@ -209,7 +205,7 @@ def get_user_grants(user_id: int, db: Session = Depends(get_db), _=Depends(requi
     user = db.query(User).get(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Usuario nao encontrado")
-    rows = db.query(AccessGrant).filter(AccessGrant.user_id == user_id).all()
+    rows = db.query(AccessGrant).filter(AccessGrant.user_id == user_id, AccessGrant.workspace_id.is_(None)).all()
     return GrantsOut(blocks=_blocks(rows), editable=not is_platform_admin(db, user_id))
 
 
@@ -237,5 +233,5 @@ def put_user_grants(
         entity_id=str(user_id),
         details=f"{user.email}: {_summary(data)}",
     )
-    rows = db.query(AccessGrant).filter(AccessGrant.user_id == user_id).all()
+    rows = db.query(AccessGrant).filter(AccessGrant.user_id == user_id, AccessGrant.workspace_id.is_(None)).all()
     return GrantsOut(blocks=_blocks(rows), editable=True)

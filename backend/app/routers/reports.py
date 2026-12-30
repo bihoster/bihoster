@@ -9,11 +9,12 @@ from app.core import powerbi, report_delivery
 from app.core.audit import log_action
 from app.core.audit_revert import PAGE_NAMES_FIELD, REPORT_UPDATE
 from app.core.audit_revert import changed_fields as audit_changed_fields
+from app.core.access_catalog import COLLECTION_ORGANIZE
 from app.core.access_presets import model_keys_of_report
 from app.core.database import get_db
 from app.core.workspace_deps import is_platform_admin
 from app.core.access_deps import require_report_permission, require_workspace_permission
-from app.core.access_engine import can_in_workspace
+from app.core.access_engine import can_in_workspace, effective_access
 from app.core.root_collection import ensure_root_collection, stop_sends_of_unpublished_reports
 from app.core.workspace_deps import require_workspace_member
 from app.core.report_lookup import report_in_workspace
@@ -26,6 +27,7 @@ from app.models.workspace import Workspace
 from app.core.ai_report_settings import delete_settings_of_reports, mark_review_pending
 from app.models.subscription import delete_subscriptions_of_reports
 from app.models.user import User, UserRole
+from app.routers.auth import get_current_user
 from app.routers.powerbi import invalidate_embed_cache
 from app.schemas.report import ReportCreate, ReportMove, ReportOut, ReportUpdate, resolve_page_names
 
@@ -65,8 +67,9 @@ def _ordered_reports(db: Session, workspace_id: int) -> list[Report]:
 
 
 @router.get("/", response_model=list[ReportOut])
-def list_reports(workspace_id: int, db: Session = Depends(get_db), _=Depends(require_workspace_member)):
-    return _ordered_reports(db, workspace_id)
+def list_reports(workspace_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_workspace_member)):
+    access = effective_access(db, current_user.id)
+    return [report for report in _ordered_reports(db, workspace_id) if access.can_view_report(report.id)]
 
 
 @router.get("/{report_id}", response_model=ReportOut)
@@ -119,11 +122,12 @@ def set_report_folders(
     report_id: int,
     data: ReportFoldersIn,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_report_permission("relatorio.editar")),
+    current_user: User = Depends(get_current_user),
 ):
     """Define em quais coleções o relatorio aparece, sem cadastra-lo de novo. Quem muda precisa poder editar o relatorio e
     ter "publicar relatorio" em cada coleção que ganha ou perde ele. Tirar o relatorio de todas as coleções o devolve para a
     Raiz; dar uma coleção a um relatorio da Raiz o publica nela."""
+    require_can_arrange(db, current_user.id, report_id)
     report = db.query(Report).filter(Report.id == report_id, report_in_workspace(workspace_id)).first()
     if not report:
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
@@ -199,6 +203,28 @@ def _model_source(report: Report) -> tuple:
     return (report.powerbi_connection_id, report.pbi_workspace_id, report.pbi_dataset_id or None)
 
 
+def require_can_arrange(db: Session, user_id: int, report_id: int) -> None:
+    """Escolher as coleções de um relatorio: quem o edita ou quem organiza as coleções."""
+    access = effective_access(db, user_id)
+    if not access.has_global(COLLECTION_ORGANIZE) and not access.has_in_report("relatorio.editar", report_id):
+        raise HTTPException(status_code=403, detail="Voce nao pode mudar as coleções deste relatorio")
+
+
+def _powerbi_target(report: Report) -> tuple:
+    """O conteudo que o relatorio mostra: conta, workspace, relatorio e modelo do Power BI."""
+    return (report.powerbi_connection_id, report.pbi_workspace_id, report.pbi_report_id, report.pbi_dataset_id or None)
+
+
+def _may_point_to(db: Session, user_id: int, target: tuple, report_id: int) -> bool:
+    """Trocar o conteudo daria acesso a ele: so o administrador, ou quem ja o ve por outro cadastro."""
+    access = effective_access(db, user_id)
+    if access.is_admin:
+        return True
+    with db.no_autoflush:
+        others = db.query(Report).filter(Report.id != report_id, Report.pbi_report_id == target[2]).all()
+    return any(_powerbi_target(other) == target and access.can_view_report(other.id) for other in others)
+
+
 @router.put("/{report_id}", response_model=ReportOut)
 def update_report(
     workspace_id: int,
@@ -225,8 +251,13 @@ def update_report(
 
     before = snapshot()
     source = _model_source(report)
+    target_before = _powerbi_target(report)
     for field, value in changed_fields.items():
         setattr(report, field, value)
+    target = _powerbi_target(report)
+    if target != target_before and not _may_point_to(db, current_user.id, target, report.id):
+        db.rollback()
+        raise HTTPException(status_code=403, detail="Só um administrador aponta o relatório para um conteúdo do Power BI que você ainda não vê.")
     if _model_source(report) != source and not is_platform_admin(db, current_user.id):
         grants: dict[tuple, set[str]] = {}
         for user_id, group_id, key in db.query(ReportGrant.user_id, ReportGrant.group_id, ReportGrant.permission_key).filter(ReportGrant.report_id == report.id):
@@ -261,7 +292,7 @@ def move_report(
     report_id: int,
     data: ReportMove,
     db: Session = Depends(get_db),
-    _=Depends(require_workspace_permission("relatorio.reordenar")),
+    current_user: User = Depends(require_workspace_permission("relatorio.reordenar")),
 ):
     """Sobe ou desce um relatorio dentro da propria secao (mesmo display_type). Devolve a lista
     inteira da colecao ja na nova ordem, pro cliente atualizar sem outra requisicao."""
@@ -282,7 +313,8 @@ def move_report(
         section[index].position, section[neighbour].position = section[neighbour].position, section[index].position
 
     db.commit()
-    return _ordered_reports(db, workspace_id)
+    access = effective_access(db, current_user.id)
+    return [r for r in _ordered_reports(db, workspace_id) if access.can_view_report(r.id)]
 
 
 class ThumbnailRefresh(BaseModel):

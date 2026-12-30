@@ -84,16 +84,14 @@ export default function CollectionHome() {
     safeStorage.setItem(VIEW_MODE_KEY, mode);
   }
 
-  // Cada acao tem a sua permissao nesta colecao: nada aqui depende do papel Leitor, Editor ou Administrador
+  // Publicar, reordenar e editar a colecao vem de organizar colecoes; o resto e a permissao em cada relatorio
   const access = useAccess();
   const can = (key: string) => access.canIn(key, workspaceId);
   const canPublish = can("relatorio.publicar");
-  const canEditReport = can("relatorio.editar");
-  const canDeleteReport = can("relatorio.excluir");
+  const canEditReport = (reportId: number) => access.canInReport("relatorio.editar", reportId);
   const canReorder = can("relatorio.reordenar");
-  const canThumbnail = can("relatorio.miniatura");
   const canEditCollection = can("colecao.editar");
-  const canSendByEmail = useCanSendByEmail(workspaceId);
+  const canSendByEmail = useCanSendByEmail();
 
   // O filtro e a janela de atualizacoes sao da colecao aberta: ao trocar, comecam limpos
   useEffect(() => {
@@ -172,6 +170,9 @@ export default function CollectionHome() {
   }
 
   function renderActions(report: Report, sectionReports: Report[]) {
+    const editable = canEditReport(report.id);
+    // A miniatura fica dentro de Editar; o item solto so sobra para quem gera miniatura mas nao edita
+    const thumbnailOnly = !editable && access.canInReport("relatorio.miniatura", report.id);
     return (
       <>
         {reorderControls(report, sectionReports)}
@@ -179,10 +180,10 @@ export default function CollectionHome() {
           report={report}
           isFavorite={favoriteIds.has(report.id)}
           onToggleFavorite={(r) => toggleFavorite(r.id, r)}
-          onEdit={canEditReport ? setEditingReport : undefined}
-          onDelete={canDeleteReport ? setConfirmingDeleteReportId : undefined}
-          onSendByEmail={canSendByEmail ? setEmailingReport : undefined}
-          onRefreshThumbnail={canThumbnail && !canEditReport ? setThumbnailPickerReport : undefined}
+          onEdit={editable ? setEditingReport : undefined}
+          onDelete={access.canInReport("relatorio.excluir", report.id) ? setConfirmingDeleteReportId : undefined}
+          onSendByEmail={canSendByEmail(report.id) ? setEmailingReport : undefined}
+          onRefreshThumbnail={thumbnailOnly ? setThumbnailPickerReport : undefined}
         />
       </>
     );
@@ -299,7 +300,7 @@ export default function CollectionHome() {
         />
       )}
 
-      {canEditReport && editingReport && (
+      {editingReport && canEditReport(editingReport.id) && (
         <NewReportForm
           key={editingReport.id}
           editingReport={editingReport}

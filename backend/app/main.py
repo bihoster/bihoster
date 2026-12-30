@@ -70,12 +70,13 @@ Base.metadata.create_all(bind=engine)
 ensure_schema_up_to_date(engine, Base)
 
 # Copia, uma vez, os papeis e permissoes antigos para o modelo novo de permissoes (idempotente; ver core/access_migration.py)
-from app.core.access_migration import migrate_legacy_access, migrate_own_scope_split
+from app.core.access_migration import migrate_collection_access_to_reports, migrate_legacy_access, migrate_own_scope_split
 from app.core.database import SessionLocal as _SessionLocal
 _seed_db = _SessionLocal()
 try:
     migrate_legacy_access(_seed_db)
     migrate_own_scope_split(_seed_db)
+    migrate_collection_access_to_reports(_seed_db)
     # Colecao interna "Raiz", onde ficam os relatorios importados do Power BI (idempotente)
     from app.core.root_collection import ensure_root_collection
     ensure_root_collection(_seed_db)

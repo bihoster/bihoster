@@ -644,6 +644,18 @@ def shot_home_select(page):
     page.wait_for_timeout(600)
 
 
+def shot_collection_new(page):
+    page.goto(WEB + "/collections")
+    page.get_by_role("button", name="+ Nova coleção").click()
+    page.wait_for_timeout(800)
+
+
+def shot_member_add(page):
+    page.goto(WEB + "/users")
+    page.get_by_role("button", name="+ Adicionar membro").click()
+    page.wait_for_timeout(1000)
+
+
 # (nome do arquivo, versao, largura e altura da tela, funcao que chega na tela)
 SHOTS = [
     ("pastas-na-colecao", "1.49.0", (1280, 720), shot_folders),
@@ -707,6 +719,8 @@ SHOTS = [
     ("inicio-selecionar", "1.65.7", (1280, 900), shot_home_select),
     ("inicio-menu-do-topo", "1.65.7", (1280, 760), shot_home_toolbar_menu),
     ("editar-pagina-de-capa", "1.65.7", (1280, 900), shot_home_cover_page),
+    ("colecao-nova-so-organiza", "1.66.0", (1280, 760), shot_collection_new),
+    ("membro-sem-acesso-por-colecao", "1.66.0", (1280, 900), shot_member_add),
 ]
 
 

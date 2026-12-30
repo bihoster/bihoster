@@ -11,6 +11,7 @@ from app.core import ai_options, ai_pricing, ai_providers, ai_usage, chat_datase
 from app.core.ai_providers import AIResult
 from app.core.chat_dataset import ChatDataError, ChatQueryResult, DatasetSchema, SchemaColumn, SchemaTable
 from app.core.workspace_deps import ensure_default_group_access
+from tests.conftest import liberar_colecoes
 from app.models.ai_usage import AIUsage
 from app.models.audit_log import AuditLog
 from app.models.powerbi_connection import PowerBIConnection
@@ -369,6 +370,7 @@ def relatorio(db_session):
     )
     db_session.add(rel)
     db_session.commit()
+    liberar_colecoes(db_session)
     return rel
 
 

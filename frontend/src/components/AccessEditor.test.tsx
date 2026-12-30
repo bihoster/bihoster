@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as accessApi from "../api/access";
-import * as workspacesApi from "../api/workspaces";
 import AccessEditor from "./AccessEditor";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -14,18 +13,16 @@ vi.mock("../api/access", async (importOriginal) => ({
   setGrants: vi.fn(),
   getAccessReport: vi.fn(),
 }));
-vi.mock("../api/workspaces", () => ({ listAllWorkspaces: vi.fn() }));
 
 const getReport = vi.mocked(accessApi.getAccessReport);
 const getCatalog = vi.mocked(accessApi.getAccessCatalog);
 const getGrants = vi.mocked(accessApi.getGrants);
 const setGrants = vi.mocked(accessApi.setGrants);
-const listWorkspaces = vi.mocked(workspacesApi.listAllWorkspaces);
 
 function permissao(overrides: Partial<accessApi.AccessPermission> & Pick<accessApi.AccessPermission, "key" | "label">): accessApi.AccessPermission {
   return {
     description: `Descrição de ${overrides.label}.`,
-    scope: "workspace",
+    scope: "global",
     section: "Seção",
     feature: null,
     feature_label: null,
@@ -36,27 +33,24 @@ function permissao(overrides: Partial<accessApi.AccessPermission> & Pick<accessA
 }
 
 const IA = { scope: "global", section: "Inteligência artificial", feature: "ia-gerenciar", feature_label: "Gerenciar a IA", feature_description: "Configurar a IA." } as const;
-const ASSINATURAS = { section: "Envios", feature: "assinaturas", feature_label: "Assinaturas por e-mail", feature_description: "Envio recorrente." } as const;
+const ASSINATURAS = { scope: "global", section: "Grupos", feature: "grupos", feature_label: "Gerenciar os grupos", feature_description: "Envio recorrente." } as const;
 
 const CATALOG: accessApi.AccessCatalog = {
   permissions: [
-    permissao({ key: "colecao.ver", label: "Ver a coleção", description: "Entrar na coleção.", section: "Coleção" }),
-    permissao({ key: "relatorio.excluir", label: "Excluir relatório", description: "Remover relatório.", section: "Relatórios", requires: ["colecao.ver"] }),
-    permissao({ key: "assinatura.ver", label: "Ver as assinaturas", ...ASSINATURAS, requires: ["colecao.ver"] }),
-    permissao({ key: "assinatura.criar", label: "Criar assinaturas", ...ASSINATURAS, requires: ["colecao.ver", "assinatura.ver"] }),
+    permissao({ key: "membros.ver", label: "Ver os membros", description: "Ver as pessoas.", section: "Membros" }),
+    permissao({ key: "membros.remover", label: "Remover membros", description: "Remover pessoas.", section: "Membros", requires: ["membros.ver"] }),
+    permissao({ key: "grupos.ver", label: "Ver os grupos", ...ASSINATURAS, requires: ["membros.ver"] }),
+    permissao({ key: "grupos.criar", label: "Criar grupos", ...ASSINATURAS, requires: ["membros.ver", "grupos.ver"] }),
     permissao({ key: "ia.usar", label: "Usar o chat de IA", description: "Conversar com a IA.", scope: "global", section: "Inteligência artificial" }),
     permissao({ key: "ia.chaves", label: "Configurar chaves", ...IA }),
     permissao({ key: "ia.modelos", label: "Escolher modelos", ...IA }),
     permissao({ key: "ia.registro", label: "Ver o registro", ...IA }),
   ],
-  presets: { leitor: ["colecao.ver"], editor: ["colecao.ver", "relatorio.excluir"], administrador: ["colecao.ver", "relatorio.excluir"] },
+  presets: { leitor: ["membros.ver"], editor: ["membros.ver", "membros.remover"], administrador: ["membros.ver", "membros.remover"] },
 };
-
-const colecao = (id: number, name: string) => ({ id, name, slug: name.toLowerCase() }) as workspacesApi.Workspace;
 
 async function abrir(blocks: accessApi.GrantBlock[], editable = true, kind: "group" | "user" = "group") {
   getCatalog.mockResolvedValue(CATALOG);
-  listWorkspaces.mockResolvedValue([colecao(1, "Vendas"), colecao(2, "Financeiro")]);
   getGrants.mockResolvedValue({ blocks, editable });
   render(<AccessEditor kind={kind} id={5} />);
   await screen.findByText("Em todo o sistema");
@@ -71,18 +65,17 @@ beforeEach(() => {
   getCatalog.mockReset();
   getGrants.mockReset();
   setGrants.mockReset();
-  listWorkspaces.mockReset();
   getReport.mockReset().mockResolvedValue([]);
 });
 
 describe("AccessEditor", () => {
   it("pede as permissões do dono certo e marca só as que ele tem", async () => {
-    await abrir([{ workspace_id: null, permissions: ["ia.usar"] }, { workspace_id: 1, permissions: ["colecao.ver"] }], true, "user");
+    await abrir([{ workspace_id: null, permissions: ["ia.usar", "membros.ver"] }], true, "user");
 
     expect(getGrants).toHaveBeenCalledWith("user", 5);
     expect((screen.getByLabelText(/^Usar o chat de IA/) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("region", { name: "Permissões em Vendas" })).not.toBeNull();
-    expect(screen.queryByRole("region", { name: "Permissões em Financeiro" })).toBeNull();
+    expect((screen.getByLabelText(/^Ver os membros/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/^Remover membros/) as HTMLInputElement).checked).toBe(false);
   });
 
   it("numa pessoa, o que vem de grupo aparece marcado, travado e com o nome do grupo; o resto é livre", async () => {
@@ -93,61 +86,47 @@ describe("AccessEditor", () => {
         email: "maria@demo.com",
         is_admin: false,
         groups: [{ name: "Comercial", is_default: false }],
-        workspace_id: 1,
-        scope_label: "Vendas",
-        permissions: [{ key: "colecao.ver", label: "Ver a coleção", groups: ["Comercial"], direct: false }],
+        workspace_id: null,
+        scope_label: "Em todo o sistema",
+        permissions: [{ key: "membros.ver", label: "Ver os membros", groups: ["Comercial"], direct: false }],
       },
     ]);
     const abrirGrupos = vi.fn();
     getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([colecao(1, "Vendas")]);
     getGrants.mockResolvedValue({ blocks: [], editable: true });
     render(<AccessEditor kind="user" id={5} onOpenGroups={abrirGrupos} />);
-
-    // A coleção com permissão de grupo aparece sozinha, mesmo sem nada avulso
-    const bloco = await screen.findByRole("region", { name: "Permissões em Vendas" });
+    await screen.findByText("Em todo o sistema");
     expandirTudo();
-    const ver = bloco.querySelector("input[id$='-1-colecao.ver']") as HTMLInputElement;
+
+    const ver = screen.getByLabelText(/^Ver os membros/) as HTMLInputElement;
     expect(ver.checked).toBe(true);
     expect(ver.disabled).toBe(true);
     expect(screen.getByText(/Vem do grupo Comercial/)).not.toBeNull();
-    expect((bloco.querySelector("input[id$='-1-relatorio.excluir']") as HTMLInputElement).disabled).toBe(false);
-    // Não há como remover a coleção (o acesso dela vem do grupo) e, sem nada avulso, não há o que limpar
-    expect(screen.queryByRole("button", { name: "Remover coleção" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Limpar avulsas" })).toBeNull();
-    // Depois de marcar algo só da pessoa, aparece a opção de limpar só o que é avulso
-    fireEvent.click(screen.getByLabelText(/^Excluir relatório/));
-    expect(screen.getByRole("button", { name: "Limpar avulsas" })).not.toBeNull();
+    expect((screen.getByLabelText(/^Remover membros/) as HTMLInputElement).disabled).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Ver no grupo" }));
     expect(abrirGrupos).toHaveBeenCalled();
   });
 
-  it("o atalho Editor não marca de novo o que já vem do grupo", async () => {
-    getReport.mockResolvedValue([
-      {
-        user_id: 5,
-        name: "Maria",
-        email: "maria@demo.com",
-        is_admin: false,
-        groups: [],
-        workspace_id: 1,
-        scope_label: "Vendas",
-        permissions: [{ key: "colecao.ver", label: "Ver a coleção", groups: ["Comercial"], direct: false }],
-      },
-    ]);
-    getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([colecao(1, "Vendas")]);
-    getGrants.mockResolvedValue({ blocks: [], editable: true });
-    setGrants.mockResolvedValue({ blocks: [{ workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }], editable: true });
-    render(<AccessEditor kind="user" id={5} />);
-    await screen.findByRole("region", { name: "Permissões em Vendas" });
+  it("não tem permissões por coleção, e o bloco de coleção que sobrou não volta para o servidor", async () => {
+    await abrir([{ workspace_id: 1, permissions: ["membros.ver"] }]);
+    setGrants.mockResolvedValue({ blocks: [{ workspace_id: null, permissions: ["ia.usar"] }], editable: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Editor" }));
+    expect(screen.queryByText("Por coleção")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adicionar coleção" })).toBeNull();
+    fireEvent.click(screen.getByLabelText(/^Usar o chat de IA/));
     fireEvent.click(screen.getByRole("button", { name: "Salvar permissões" }));
 
-    // O servidor soma "ver a coleção" sozinho; o rascunho só leva o que é da pessoa
-    await waitFor(() => expect(setGrants).toHaveBeenCalledWith("user", 5, [{ workspace_id: 1, permissions: ["relatorio.excluir"] }]));
+    await waitFor(() => expect(setGrants).toHaveBeenCalledWith("group", 5, [{ workspace_id: null, permissions: ["ia.usar"] }]));
+  });
+
+  it("descartar volta ao que estava salvo", async () => {
+    await abrir([]);
+
+    fireEvent.click(screen.getByLabelText(/^Usar o chat de IA/));
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+
+    expect((screen.getByLabelText(/^Usar o chat de IA/) as HTMLInputElement).checked).toBe(false);
   });
 
   it("não mostra a barra de salvar sem mudança", async () => {
@@ -155,45 +134,21 @@ describe("AccessEditor", () => {
     expect(screen.queryByRole("region", { name: "Salvar permissões" })).toBeNull();
   });
 
-  it("adicionar coleção entra só com ver, e o atalho Editor marca o pacote", async () => {
-    await abrir([]);
-
-    fireEvent.change(screen.getByLabelText("Coleção para adicionar"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar coleção" }));
-
-    const bloco = screen.getByRole("region", { name: "Permissões em Financeiro" });
-    expect((bloco.querySelector("input[id$='-2-colecao.ver']") as HTMLInputElement).checked).toBe(true);
-    expect((bloco.querySelector("input[id$='-2-relatorio.excluir']") as HTMLInputElement).checked).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: "Editor" }));
-    expect((bloco.querySelector("input[id$='-2-relatorio.excluir']") as HTMLInputElement).checked).toBe(true);
-  });
-
   it("salva só os escopos com permissão e volta a esconder a barra", async () => {
-    await abrir([{ workspace_id: 1, permissions: ["colecao.ver"] }]);
+    await abrir([{ workspace_id: null, permissions: ["membros.ver"] }]);
     setGrants.mockResolvedValue({
-      blocks: [{ workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }],
+      blocks: [{ workspace_id: null, permissions: ["membros.ver", "membros.remover"] }],
       editable: true,
     });
 
-    fireEvent.click(screen.getByLabelText(/^Excluir relatório/));
+    fireEvent.click(screen.getByLabelText(/^Remover membros/));
     fireEvent.click(screen.getByRole("button", { name: "Salvar permissões" }));
 
     await waitFor(() =>
-      expect(setGrants).toHaveBeenCalledWith("group", 5, [{ workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }]),
+      expect(setGrants).toHaveBeenCalledWith("group", 5, [{ workspace_id: null, permissions: ["membros.remover", "membros.ver"] }]),
     );
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith("Permissões salvas."));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Salvar permissões" })).toBeNull());
-  });
-
-  it("remover coleção e descartar volta ao que estava salvo", async () => {
-    await abrir([{ workspace_id: 1, permissions: ["colecao.ver"] }]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Remover coleção" }));
-    expect(screen.queryByRole("region", { name: "Permissões em Vendas" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
-    expect(screen.getByRole("region", { name: "Permissões em Vendas" })).not.toBeNull();
   });
 
   it("avisa quando o servidor recusa", async () => {
@@ -210,13 +165,11 @@ describe("AccessEditor", () => {
     await abrir([], false);
 
     expect((screen.getByLabelText(/^Usar o chat de IA/) as HTMLInputElement).matches(":disabled")).toBe(true);
-    expect(screen.queryByRole("button", { name: "Adicionar coleção" })).toBeNull();
     expect(screen.getByText(/já tem todas as permissões/)).not.toBeNull();
   });
 
   it("mostra erro quando não consegue carregar", async () => {
     getCatalog.mockRejectedValue(new Error("falhou"));
-    listWorkspaces.mockResolvedValue([]);
     getGrants.mockRejectedValue(new Error("falhou"));
     render(<AccessEditor kind="group" id={5} />);
 
@@ -302,35 +255,19 @@ describe("AccessEditor - grupos de itens", () => {
     for (const nome of ITENS_DA_IA) expect(interruptor(nome).checked).toBe(true);
   });
 
-  it("criar assinaturas liga ver as assinaturas e a coleção, e desligar ver leva o criar", async () => {
-    await abrir([{ workspace_id: 1, permissions: ["colecao.ver"] }]);
-    const bloco = () => screen.getByRole("region", { name: "Permissões em Vendas" });
-    const daColeção = (nome: string) => within(bloco()).getByRole("switch", { name: nome }) as HTMLInputElement;
+  it("criar grupos liga ver os grupos e os membros, e desligar ver leva o criar", async () => {
+    await abrir([{ workspace_id: null, permissions: ["membros.ver"] }]);
 
-    fireEvent.click(daColeção("Criar assinaturas"));
-    expect(daColeção("Criar assinaturas").checked).toBe(true);
-    expect(daColeção("Ver as assinaturas").checked).toBe(true);
-    expect(daColeção("Assinaturas por e-mail").checked).toBe(true);
+    clicar("Criar grupos");
+    expect(interruptor("Criar grupos").checked).toBe(true);
+    expect(interruptor("Ver os grupos").checked).toBe(true);
+    expect(interruptor("Gerenciar os grupos").checked).toBe(true);
 
-    fireEvent.click(daColeção("Ver as assinaturas"));
-    expect(daColeção("Criar assinaturas").checked).toBe(false);
-    expect(daColeção("Ver as assinaturas").checked).toBe(false);
-    // Ver a coleção continua, porque ela não depende das assinaturas
-    expect(daColeção("Ver a coleção").checked).toBe(true);
-  });
-
-  it("cada coleção tem os seus grupos de itens, ligados de forma independente", async () => {
-    await abrir([
-      { workspace_id: 1, permissions: ["colecao.ver"] },
-      { workspace_id: 2, permissions: ["colecao.ver"] },
-    ]);
-    const mestreDe = (colecao: string) =>
-      within(screen.getByRole("region", { name: `Permissões em ${colecao}` })).getByRole("switch", { name: "Assinaturas por e-mail" }) as HTMLInputElement;
-
-    fireEvent.click(mestreDe("Vendas"));
-
-    expect(mestreDe("Vendas").checked).toBe(true);
-    expect(mestreDe("Financeiro").checked).toBe(false);
+    clicar("Ver os grupos");
+    expect(interruptor("Criar grupos").checked).toBe(false);
+    expect(interruptor("Ver os grupos").checked).toBe(false);
+    // Ver os membros continua, porque nao depende dos grupos
+    expect(interruptor("Ver os membros").checked).toBe(true);
   });
 
   it("numa pessoa, o item que vem de grupo fica ligado e travado, e o grupo liga só o resto", async () => {
@@ -347,7 +284,6 @@ describe("AccessEditor - grupos de itens", () => {
       },
     ]);
     getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([colecao(1, "Vendas")]);
     getGrants.mockResolvedValue({ blocks: [], editable: true });
     setGrants.mockResolvedValue({ blocks: [{ workspace_id: null, permissions: ["ia.modelos", "ia.registro"] }], editable: true });
     render(<AccessEditor kind="user" id={5} />);
@@ -386,7 +322,6 @@ describe("AccessEditor - grupos de itens", () => {
       },
     ]);
     getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([]);
     getGrants.mockResolvedValue({ blocks: [], editable: true });
     render(<AccessEditor kind="user" id={5} />);
     await screen.findByText("Em todo o sistema");
@@ -401,7 +336,6 @@ describe("AccessEditor - pesquisa e seções que abrem e fecham", () => {
   // Sem usar o helper abrir, que já abre tudo
   async function abrirFechado(blocks: accessApi.GrantBlock[] = []) {
     getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([colecao(1, "Vendas")]);
     getGrants.mockResolvedValue({ blocks, editable: true });
     render(<AccessEditor kind="group" id={5} />);
     await screen.findByText("Em todo o sistema");
@@ -436,11 +370,11 @@ describe("AccessEditor - pesquisa e seções que abrem e fecham", () => {
   });
 
   it("Expandir tudo abre todas as seções e Recolher tudo fecha de novo", async () => {
-    await abrirFechado([{ workspace_id: 1, permissions: ["colecao.ver"] }]);
+    await abrirFechado();
 
     fireEvent.click(screen.getByRole("button", { name: "Expandir tudo" }));
     expect(screen.getByRole("switch", { name: "Usar o chat de IA" })).not.toBeNull();
-    expect(within(screen.getByRole("region", { name: "Permissões em Vendas" })).getByRole("switch", { name: "Ver a coleção" })).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "Ver os membros" })).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Recolher tudo" }));
     expect(screen.queryByRole("switch", { name: "Usar o chat de IA" })).toBeNull();
@@ -448,7 +382,7 @@ describe("AccessEditor - pesquisa e seções que abrem e fecham", () => {
   });
 
   it("a pesquisa abre só o que combina, sem ligar nem desligar nada, e ignora acentos e maiúsculas", async () => {
-    await abrirFechado([{ workspace_id: 1, permissions: ["colecao.ver"] }]);
+    await abrirFechado();
 
     fireEvent.change(screen.getByLabelText("Pesquisar permissões"), { target: { value: "REGISTRO" } });
 
@@ -456,10 +390,10 @@ describe("AccessEditor - pesquisa e seções que abrem e fecham", () => {
     // O resto da seção não combina e fica de fora; o grupo mostra o mestre com os itens que combinam
     expect(screen.queryByRole("switch", { name: "Usar o chat de IA" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Escolher modelos" })).toBeNull();
-    expect(screen.queryByText("Coleção", { selector: ".access-section-title" })).toBeNull();
+    expect(screen.queryByText("Grupos", { selector: ".access-section-title" })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Pesquisar permissões"), { target: { value: "colecao" } });
-    expect(screen.getByRole("switch", { name: "Ver a coleção" })).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("Pesquisar permissões"), { target: { value: "membros" } });
+    expect(screen.getByRole("switch", { name: "Ver os membros" })).not.toBeNull();
   });
 
   it("pesquisar pelo nome do grupo de itens mostra todos os itens dele", async () => {
@@ -492,14 +426,12 @@ describe("AccessEditor - pesquisa e seções que abrem e fecham", () => {
 
     expect(screen.getByText(/Nenhuma permissão encontrada para/)).not.toBeNull();
     expect(screen.queryByText("Em todo o sistema")).toBeNull();
-    expect(screen.queryByText("Por coleção")).toBeNull();
   });
 });
 
 describe("AccessEditor - so se da e se tira o que se tem", () => {
-  async function abrirComRestricao(blocks: accessApi.GrantBlock[], allowed: (scope: string, key: string) => boolean) {
+  async function abrirComRestricao(blocks: accessApi.GrantBlock[], allowed: (key: string) => boolean) {
     getCatalog.mockResolvedValue(CATALOG);
-    listWorkspaces.mockResolvedValue([colecao(1, "Vendas"), colecao(2, "Financeiro")]);
     getGrants.mockResolvedValue({ blocks, editable: true });
     render(<AccessEditor kind="user" id={5} allowed={allowed} />);
     await screen.findByText("Em todo o sistema");
@@ -508,7 +440,7 @@ describe("AccessEditor - so se da e se tira o que se tem", () => {
   const interruptor = (nome: string) => screen.getByRole("switch", { name: nome }) as HTMLInputElement;
 
   it("a permissao que a pessoa nao tem fica travada, com aviso, e as outras continuam livres", async () => {
-    await abrirComRestricao([], (_escopo, chave) => chave !== "ia.usar");
+    await abrirComRestricao([], (chave) => chave !== "ia.usar");
 
     expect(interruptor("Usar o chat de IA").disabled).toBe(true);
     expect(screen.getByText(/Você não tem esta permissão, então não pode dá-la nem tirá-la/)).toBeTruthy();
@@ -516,14 +448,14 @@ describe("AccessEditor - so se da e se tira o que se tem", () => {
   });
 
   it("travada vale para ligar e para desligar: o que ja estava marcado nao sai", async () => {
-    await abrirComRestricao([{ workspace_id: null, permissions: ["ia.usar"] }], (_escopo, chave) => chave !== "ia.usar");
+    await abrirComRestricao([{ workspace_id: null, permissions: ["ia.usar"] }], (chave) => chave !== "ia.usar");
 
     expect(interruptor("Usar o chat de IA").checked).toBe(true);
     expect(interruptor("Usar o chat de IA").disabled).toBe(true);
   });
 
   it("o interruptor do grupo de itens mexe so no que a pessoa tem", async () => {
-    await abrirComRestricao([], (_escopo, chave) => chave !== "ia.modelos");
+    await abrirComRestricao([], (chave) => chave !== "ia.modelos");
 
     fireEvent.click(interruptor("Gerenciar a IA"));
 
@@ -533,37 +465,9 @@ describe("AccessEditor - so se da e se tira o que se tem", () => {
   });
 
   it("se a pessoa nao tem nenhum item do grupo, o interruptor do grupo fica travado", async () => {
-    await abrirComRestricao([], (_escopo, chave) => !chave.startsWith("ia."));
+    await abrirComRestricao([], (chave) => !chave.startsWith("ia."));
 
     expect(interruptor("Gerenciar a IA").disabled).toBe(true);
-  });
-
-  it("o atalho da coleção so liga o que a pessoa tem", async () => {
-    const tem = (escopo: string, chave: string) => !(escopo === "1" && chave === "relatorio.excluir");
-    await abrirComRestricao([{ workspace_id: 1, permissions: ["colecao.ver"] }], tem);
-
-    fireEvent.click(screen.getByRole("button", { name: "Editor" }));
-
-    const vendas = within(screen.getByRole("region", { name: "Permissões em Vendas" }));
-    expect((vendas.getByRole("switch", { name: "Ver a coleção" }) as HTMLInputElement).checked).toBe(true);
-    expect((vendas.getByRole("switch", { name: "Excluir relatório" }) as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("so se pode liberar uma coleção que a pessoa enxerga", async () => {
-    await abrirComRestricao([], (escopo) => escopo !== "2");
-
-    const opcoes = Array.from((screen.getByLabelText("Coleção para adicionar") as HTMLSelectElement).options).map((o) => o.textContent);
-    expect(opcoes).toContain("Vendas");
-    expect(opcoes).not.toContain("Financeiro");
-  });
-
-  it("nao da para remover a coleção quando ha nela permissao que a pessoa nao tem", async () => {
-    await abrirComRestricao(
-      [{ workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }],
-      (_escopo, chave) => chave !== "relatorio.excluir",
-    );
-
-    expect((screen.getByRole("button", { name: "Remover coleção" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("sem a restricao tudo continua livre, como antes", async () => {

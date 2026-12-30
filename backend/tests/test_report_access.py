@@ -3,6 +3,8 @@ tem conta configurada, entao uma rota que deixa a pessoa passar responde 400 ("s
 
 import pytest
 
+from tests.conftest import dar_na_colecao, liberar_colecoes
+
 from app.core import access_catalog
 from app.core.access_engine import effective_access
 from app.core.report_access import apply_pending_report_grants
@@ -92,14 +94,13 @@ class TestQuemTemSoUmRelatorio:
         assert _embed(client, cena, cena["c"], "ana") == 403
         assert _embed(client, cena, cena["b"], "beto") == 403
 
-    def test_nao_entra_na_colecao_nem_lista_os_relatorios_dela(self, client, cena):
+    def test_entra_na_colecao_e_so_lista_o_relatorio_que_recebeu(self, client, cena):
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
         financeiro = cena["financeiro"].id
 
-        assert client.get("/workspaces/", headers=cena["ana"]).json() == []
-        assert client.get(f"/workspaces/{financeiro}", headers=cena["ana"]).status_code == 403
-        assert client.get(f"/workspaces/{financeiro}/reports/", headers=cena["ana"]).status_code == 403
-        assert client.get(f"/workspaces/{financeiro}/powerbi/refresh-info", headers=cena["ana"]).status_code == 403
+        assert [c["id"] for c in client.get("/workspaces/", headers=cena["ana"]).json()] == [financeiro]
+        assert [r["name"] for r in client.get(f"/workspaces/{financeiro}/reports/", headers=cena["ana"]).json()] == ["A"]
+        assert client.get(f"/workspaces/{cena['comercial'].id}", headers=cena["ana"]).status_code == 403
 
     def test_le_os_dados_do_relatorio_dado_mas_nao_os_do_outro(self, client, cena):
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
@@ -115,12 +116,12 @@ class TestQuemTemSoUmRelatorio:
 
         assert '"name":"B"' not in texto.replace(" ", "")
 
-    def test_aparece_em_compartilhados_comigo_so_o_que_foi_dado(self, client, cena):
+    def test_compartilhados_fica_vazio_porque_o_relatorio_ja_aparece_na_colecao(self, client, cena):
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
 
         lista = client.get("/report-access/shared-with-me", headers=cena["ana"]).json()
 
-        assert [(r["name"], r["in_root"]) for r in lista] == [("A", False)]
+        assert lista == []
         assert client.get("/report-access/shared-with-me", headers=cena["beto"]).json() == []
 
     def test_exportar_so_vale_no_relatorio_em_que_foi_dado(self, client, cena):
@@ -151,28 +152,19 @@ class TestQuemTemSoUmRelatorio:
 
             assert acesso.report_keys(cena["a"].id, cena["a"].collection_id) == esperado, chave
             assert acesso.report_keys(cena["b"].id, cena["b"].collection_id) == set(), chave
-            assert acesso.by_workspace == {}, chave
+            # Enxerga a colecao so para chegar no relatorio; nada mais vale nela
+            assert acesso.by_workspace == {cena["a"].collection_id: {"colecao.ver"}}, chave
 
 
 class TestPermissoesAntigasContinuamValendo:
-    def test_acesso_dado_a_colecao_abre_todos_os_relatorios_dela_sem_mexer_em_nada(self, client, cena):
-        resposta = client.put(
-            f"/access/users/{cena['beto_id']}",
-            json={"blocks": [{"workspace_id": cena["financeiro"].id, "permissions": ["colecao.ver"]}]},
-            headers=cena["admin"],
-        )
-        assert resposta.status_code == 200
-
+    def test_acesso_dado_a_colecao_abre_todos_os_relatorios_dela_sem_mexer_em_nada(self, client, cena, db_session):
+        dar_na_colecao(db_session, cena["financeiro"].id, ["colecao.ver"], user_id=cena['beto_id'])
         assert _embed(client, cena, cena["a"], "beto") != 403
         assert _embed(client, cena, cena["b"], "beto") != 403
         assert _embed(client, cena, cena["c"], "beto") == 403
 
-    def test_exportar_dado_a_colecao_vale_em_cada_relatorio_dela(self, client, cena):
-        client.put(
-            f"/access/users/{cena['beto_id']}",
-            json={"blocks": [{"workspace_id": cena["financeiro"].id, "permissions": ["colecao.ver", "relatorio.exportar"]}]},
-            headers=cena["admin"],
-        )
+    def test_exportar_dado_a_colecao_vale_em_cada_relatorio_dela(self, client, cena, db_session):
+        dar_na_colecao(db_session, cena["financeiro"].id, ["colecao.ver", "relatorio.exportar"], user_id=cena['beto_id'])
         financeiro = cena["financeiro"].id
 
         for chave in ("a", "b"):
@@ -185,16 +177,17 @@ class TestPermissoesAntigasContinuamValendo:
         db_session.add(AccessGrant(user_id=cena["ana_id"], workspace_id=cena["financeiro"].id, permission_key="colecao.ver"))
         db_session.add(ReportGrant(report_id=cena["a"].id, user_id=cena["ana_id"], permission_key="relatorio.exportar"))
         db_session.commit()
+        liberar_colecoes(db_session)
 
         acesso = effective_access(db_session, cena["ana_id"])
 
         assert acesso.report_keys(cena["a"].id, cena["financeiro"].id) == {"relatorio.ver", "relatorio.exportar"}
         assert acesso.report_keys(cena["b"].id, cena["financeiro"].id) == {"relatorio.ver"}
 
-    def test_editor_de_permissoes_de_hoje_nao_apaga_o_que_foi_dado_num_relatorio(self, client, cena):
+    def test_editor_de_permissoes_de_hoje_nao_apaga_o_que_foi_dado_num_relatorio(self, client, cena, db_session):
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
 
-        client.put(f"/access/users/{cena['ana_id']}", json={"blocks": [{"workspace_id": cena["comercial"].id, "permissions": ["colecao.ver"]}]}, headers=cena["admin"])
+        dar_na_colecao(db_session, cena["comercial"].id, ["colecao.ver"], user_id=cena['ana_id'])
 
         assert _embed(client, cena, cena["a"], "ana") != 403
 
@@ -397,19 +390,20 @@ class TestConvites:
 
 
 class TestConsultas:
-    def test_matriz_mostra_o_direto_e_o_que_vem_da_colecao_por_grupo(self, client, db_session, cena):
+    def test_matriz_mostra_so_o_que_esta_no_relatorio(self, client, db_session, cena):
         from app.models.access_grant import AccessGrant
 
         client.put(f"/report-access/{cena['a'].id}/groups/{cena['grupo'].id}", json={"permissions": ["relatorio.exportar"]}, headers=cena["admin"])
         db_session.add(AccessGrant(group_id=cena["grupo"].id, workspace_id=cena["financeiro"].id, permission_key="colecao.ver"))
         db_session.commit()
+        liberar_colecoes(db_session)
 
         dados = client.get("/report-access/matrix", params={"search": "A"}, headers=cena["admin"]).json()
 
         linha = next(r for r in dados["rows"] if r["report"]["name"] == "A")
         celula = linha["cells"][str(cena["grupo"].id)]
         assert celula["direct"] == ["relatorio.exportar", "relatorio.ver"]
-        assert celula["inherited"] == ["relatorio.ver"]
+        assert celula["inherited"] == []
         assert all(g["name"] != "Administradores" for g in dados["groups"])
 
     def test_matriz_filtra_pela_raiz(self, client, cena):
@@ -428,13 +422,14 @@ class TestConsultas:
         db_session.add(GroupMember(group_id=cena["grupo"].id, user_id=cena["ana_id"]))
         db_session.add(AccessGrant(user_id=cena["ana_id"], workspace_id=cena["comercial"].id, permission_key="colecao.ver"))
         db_session.commit()
+        liberar_colecoes(db_session)
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
         client.put(f"/report-access/{cena['b'].id}/groups/{cena['grupo'].id}", json={"permissions": ["relatorio.ver"]}, headers=cena["admin"])
 
         dados = client.get(f"/report-access/person/{cena['ana_id']}", headers=cena["admin"]).json()
 
         origens = {linha["report"]["name"]: linha["sources"] for linha in dados["rows"]}
-        assert origens == {"A": ["Direto na pessoa"], "B": ["Grupo Turma de dados"], "C": ["Coleção Comercial"]}
+        assert origens == {"A": ["Direto na pessoa"], "B": ["Grupo Turma de dados"], "C": ["Direto na pessoa"]}
 
     def test_painel_de_um_administrador_so_diz_que_ele_ve_tudo(self, client, db_session, cena):
         admin_id = db_session.query(User).filter_by(email="admin@example.com").one().id
@@ -453,6 +448,7 @@ class TestConsultas:
 
         db_session.add(AccessGrant(group_id=cena["grupo"].id, workspace_id=cena["financeiro"].id, permission_key="colecao.ver"))
         db_session.commit()
+        liberar_colecoes(db_session)
         _dar(client, cena, cena["a"], "ana", ["relatorio.ver"])
 
         dados = client.get(f"/report-access/{cena['a'].id}", headers=cena["admin"]).json()
@@ -460,5 +456,5 @@ class TestConsultas:
         assert dados["can_manage"] is True
         assert [u["email"] for u in dados["users"]] == ["ana@example.com"]
         grupo = next(g for g in dados["groups"] if g["id"] == cena["grupo"].id)
-        assert grupo["from_collection"] == ["relatorio.ver"] and grupo["permissions"] == []
+        assert grupo["from_collection"] == [] and grupo["permissions"] == ["relatorio.ver"]
         assert client.get("/report-access/999999", headers=cena["admin"]).status_code == 404

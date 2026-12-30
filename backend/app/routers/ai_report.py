@@ -6,7 +6,7 @@ from app.core.access_deps import require_global_permission
 from app.core.audit import log_action
 from app.core.database import get_db
 from app.core.rate_limit import limiter
-from app.core.workspace_deps import get_effective_role, get_effective_roles_map
+from app.core.access_engine import effective_access
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
 from app.models.user import User
@@ -29,7 +29,7 @@ def _get_report(db: Session, user: User, report_id: int) -> Report:
     """Quem gerencia a IA e tem acesso a colecao do relatorio. Mesma resposta para "nao existe" e
     "sem acesso": nao revela que o relatorio existe."""
     report = db.query(Report).get(report_id)
-    if report is None or get_effective_role(db, user.id, report.collection_id) is None:
+    if report is None or not effective_access(db, user.id).can_view_report(report.id):
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
     return report
 
@@ -50,9 +50,9 @@ def list_review_states(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_global_permission("ia.bloqueios")),
 ):
-    """Estado de revisao das colunas de cada relatorio das colecoes que o admin acessa."""
-    roles = get_effective_roles_map(db, current_user.id)
-    ids = [row.id for row in db.query(Report.id).filter(Report.collection_id.in_(list(roles))).order_by(Report.id).all()] if roles else []
+    """Estado de revisao das colunas de cada relatorio que a pessoa acessa."""
+    access = effective_access(db, current_user.id)
+    ids = [row.id for row in db.query(Report.id).order_by(Report.id).all() if access.can_view_report(row.id)]
     states = ai_report_settings.review_states(db, ids)
     return [AIReportReviewItem(report_id=report_id, review=states[report_id]) for report_id in ids]
 

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.core import dataset_security, powerbi, rls_output, tv_images
+from app.core import dataset_security, powerbi, report_access, rls_output, tv_images
 from app.models.tv import Tv, TvItem
 from tests.test_tvs import PNG, _headers, _pbi, cenario, tvs  # noqa: F401  (cenario e tvs sao fixtures)
 
@@ -238,14 +238,13 @@ class TestPreviaDoCadastro:
     def test_ve_a_tv_mas_nao_ve_o_relatorio_nao_recebe_a_imagem(self, client, db_session, tvs):
         item_id = self._pronto(client, db_session, tvs)
         client.put(f"/tvs/{tvs.tv['id']}/grants", json={"grants": [{"user_id": tvs.outra_id, "level": "ver"}]}, headers=tvs.admin)
-        from tests.test_tvs import _tirar_a_leitura_do_grupo_padrao
-
-        _tirar_a_leitura_do_grupo_padrao(client, tvs)
 
         assert client.get(self._url(tvs, item_id), headers=tvs.outra).status_code == 403
 
     def test_ve_a_tv_e_o_relatorio_recebe(self, client, db_session, tvs):
         item_id = self._pronto(client, db_session, tvs)
+        report_access.set_subject_keys(db_session, tvs.rel["id"], report_access.USER, tvs.outra_id, {"relatorio.ver"})
+        db_session.commit()
         client.put(f"/tvs/{tvs.tv['id']}/grants", json={"grants": [{"user_id": tvs.outra_id, "level": "ver"}]}, headers=tvs.admin)
 
         assert client.get(self._url(tvs, item_id), headers=tvs.outra).status_code == 200

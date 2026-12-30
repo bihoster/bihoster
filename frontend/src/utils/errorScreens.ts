@@ -43,7 +43,7 @@ export const DEFAULT_NOTICE_TEXTS: Record<NoticeScreenKind, ErrorScreenTexts> = 
   noAccess: {
     title: "Bem-vindo",
     message:
-      "Você ainda não tem acesso a nenhuma coleção. Peça para um administrador te adicionar a um grupo com acesso: só quem está no grupo Administradores pode criar coleções.",
+      "Você ainda não tem acesso a nenhuma coleção. Peça para um administrador liberar um relatório para você ou para um grupo seu.",
     button: "Sair",
   },
 };

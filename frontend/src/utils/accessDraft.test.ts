@@ -4,12 +4,13 @@ import {
   GLOBAL_SCOPE,
   blocksFromDraft,
   draftFromBlocks,
-  removeScope,
   sameDraft,
   setFeature,
-  setScope,
   togglePermission,
 } from "./accessDraft";
+import type { Draft } from "./accessDraft";
+
+const setScope = (draft: Draft, scope: string, keys: string[]): Draft => ({ ...draft, [scope]: new Set(keys) });
 
 function permission(key: string, overrides: Partial<AccessPermission> = {}): AccessPermission {
   return {
@@ -50,24 +51,18 @@ const IA = ["ia.chaves", "ia.modelos", "ia.registro"];
 const sorted = (set: Set<string> | undefined) => [...(set ?? [])].sort();
 
 describe("accessDraft", () => {
-  it("ida e volta entre blocos e rascunho, global primeiro e coleções por id", () => {
+  it("ida e volta: só o bloco do sistema todo vale, o de coleção que sobrou é descartado", () => {
     const blocks = [
       { workspace_id: 9, permissions: ["colecao.ver"] },
       { workspace_id: null, permissions: ["ia.usar"] },
-      { workspace_id: 2, permissions: ["colecao.ver", "relatorio.editar"] },
     ];
-    expect(blocksFromDraft(draftFromBlocks(blocks)).map((b) => b.workspace_id)).toEqual([null, 2, 9]);
+    expect(blocksFromDraft(draftFromBlocks(blocks))).toEqual([{ workspace_id: null, permissions: ["ia.usar"] }]);
   });
 
   it("escopo vazio não vira bloco e não conta como mudança", () => {
     const vazio = setScope({}, "3", []);
     expect(blocksFromDraft(vazio)).toEqual([]);
     expect(sameDraft(vazio, {})).toBe(true);
-  });
-
-  it("remover coleção tira o escopo inteiro", () => {
-    const draft = setScope(setScope({}, "1", ["colecao.ver"]), "2", ["colecao.ver"]);
-    expect(Object.keys(removeScope(draft, "1"))).toEqual(["2"]);
   });
 });
 

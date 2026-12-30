@@ -2,24 +2,25 @@
 
 Para cada cenario aleatorio (com semente fixa, para ser repetivel) monta o estado ANTIGO (papel de cada grupo em cada
 colecao, permissoes de IA e de analiticos por grupo, quem esta em quais grupos), roda a migracao e confere, pessoa por
-pessoa e colecao por colecao, que o acesso de agora e o mesmo de antes. Dados de producao nunca entram aqui."""
+pessoa e colecao por colecao, que o que ficou gravado em access_grants para os grupos dela equivale ao que ela tinha.
+Aqui nao entra o calculo de hoje (a colecao deixou de dar acesso; a copia para os relatorios e testada a parte).
+Dados de producao nunca entram aqui."""
 
 import random
 
 import pytest
 
+from app.core.access_catalog import PRESETS
 from app.core.access_migration import migrate_legacy_access
-from app.core.ai_access import ai_permissions
-from app.core.analytics_access import analytics_permissions
+from app.core.access_roles import role_from_keys
 from app.core.permission_keys import ANALYTICS_PERMISSIONS, with_implied
 from app.core.workspace_deps import (
     ROLE_ORDER,
     add_user_to_admin_group,
-    get_effective_role,
-    get_effective_roles_map,
     get_or_create_default_group,
     is_platform_admin,
 )
+from app.models.access_grant import AccessGrant, AccessMigrationMark
 from app.models.group_permission import GroupPermission
 from app.models.user import UserRole
 from app.models.workspace import Group, GroupMember, GroupWorkspaceAccess
@@ -44,6 +45,21 @@ def _chaves_antigas_da_pessoa(db, user_id):
         db.query(GroupPermission.permission_key)
         .join(GroupMember, GroupMember.group_id == GroupPermission.group_id)
         .filter(GroupMember.user_id == user_id)
+        .all()
+    )
+    return {chave for (chave,) in linhas}
+
+
+ITENS_DA_IA = {"ia.chaves", "ia.modelos", "ia.bloqueios", "ia.registro", "ia.consumo"}
+PRESET_DO_PAPEL = {UserRole.viewer: "leitor", UserRole.editor: "editor", UserRole.admin: "administrador"}
+
+
+def _gravado_para_a_pessoa(db, user_id, workspace_id) -> set[str]:
+    """As linhas de access_grants que os grupos da pessoa receberam neste escopo (None = sistema todo)."""
+    linhas = (
+        db.query(AccessGrant.permission_key)
+        .join(GroupMember, GroupMember.group_id == AccessGrant.group_id)
+        .filter(GroupMember.user_id == user_id, AccessGrant.workspace_id == workspace_id)
         .all()
     )
     return {chave for (chave,) in linhas}
@@ -98,38 +114,35 @@ def test_migracao_nao_muda_o_acesso_de_ninguem(db_session, make_user, make_works
 
     migrate_legacy_access(db_session)
 
-    for pessoa in pessoas:
-        if is_platform_admin(db_session, pessoa.id):
-            # Administrador da plataforma continua com tudo, em qualquer colecao
-            assert all(get_effective_role(db_session, pessoa.id, c.id) == UserRole.admin for c in colecoes)
-            continue
+    # A copia e so para grupos: ninguem ganha linha direta
+    assert db_session.query(AccessGrant).filter(AccessGrant.user_id.isnot(None)).count() == 0
 
-        mapa = get_effective_roles_map(db_session, pessoa.id)
+    for pessoa in pessoas:
         for colecao in colecoes:
             esperado = antes[(pessoa.id, colecao.id)]
-            assert get_effective_role(db_session, pessoa.id, colecao.id) == esperado, (semente, pessoa.email, colecao.name)
-            assert mapa.get(colecao.id) == esperado, (semente, pessoa.email, colecao.name)
+            gravado = _gravado_para_a_pessoa(db_session, pessoa.id, colecao.id)
+            quero = set(PRESETS[PRESET_DO_PAPEL[esperado]]) if esperado else set()
+            assert gravado == quero, (semente, pessoa.email, colecao.name)
+            assert role_from_keys(gravado) == esperado, (semente, pessoa.email, colecao.name)
 
         antigas = chaves_antes[pessoa.id]
-        novas = ai_permissions(db_session, pessoa.id)
-        assert ("ia.gerenciar" in novas) == ("ia.gerenciar" in antigas), (semente, pessoa.email)
-        assert ("ia.usar" in novas) == ("ia.usar" in antigas), (semente, pessoa.email)
+        gerais = _gravado_para_a_pessoa(db_session, pessoa.id, None)
+        assert gerais & ITENS_DA_IA == (ITENS_DA_IA if "ia.gerenciar" in antigas else set()), (semente, pessoa.email)
+        assert ("ia.usar" in gerais) == ("ia.usar" in antigas), (semente, pessoa.email)
         # Analiticos: criar, editar e excluir sempre implicaram ver
         esperadas = set(with_implied({k for k in antigas if k in ANALYTICS_PERMISSIONS}))
-        assert analytics_permissions(db_session, pessoa.id) == esperadas, (semente, pessoa.email)
+        assert gerais & set(ANALYTICS_PERMISSIONS) == esperadas, (semente, pessoa.email)
+        # E nada alem disso foi inventado
+        assert gerais <= ITENS_DA_IA | {"ia.usar"} | set(ANALYTICS_PERMISSIONS), (semente, pessoa.email)
 
 
 def test_migracao_roda_uma_vez_e_nao_devolve_o_que_foi_tirado_depois(db_session, make_user, make_workspace):
-    pessoas, colecoes = _montar_cenario_antigo(db_session, make_user, make_workspace, 7)
-    migrate_legacy_access(db_session)
+    _montar_cenario_antigo(db_session, make_user, make_workspace, 7)
+    assert migrate_legacy_access(db_session) > 0
 
     # Depois da copia, o administrador tira tudo na tela nova; reiniciar o servidor nao pode devolver
-    from app.models.access_grant import AccessGrant
-
     db_session.query(AccessGrant).delete()
     db_session.commit()
     assert migrate_legacy_access(db_session) == 0
-
-    for pessoa in pessoas:
-        if not is_platform_admin(db_session, pessoa.id):
-            assert all(get_effective_role(db_session, pessoa.id, c.id) is None for c in colecoes)
+    assert db_session.query(AccessGrant).count() == 0
+    assert db_session.query(AccessMigrationMark).count() == 1

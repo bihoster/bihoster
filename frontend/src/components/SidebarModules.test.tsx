@@ -60,8 +60,8 @@ describe("SidebarModules", () => {
     },
   );
 
-  it("quem pode ver todas as colecoes ve Coleções, que leva a pagina propria", () => {
-    renderModules(["colecao.todas"]);
+  it("quem pode organizar colecoes ve Coleções, que leva a pagina propria", () => {
+    renderModules(["colecao.organizar"]);
     expect(link("Coleções").getAttribute("href")).toBe("/collections");
     expect(screen.queryByRole("link", { name: "Administração" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Assinaturas" })).toBeNull();
@@ -160,7 +160,7 @@ describe("SidebarModules", () => {
   });
 
   it("marca como ativo o modulo da pagina aberta, inclusive em subpaginas", () => {
-    renderModules(["colecao.todas", "alerta.todas"], { rota: "/collections/3" });
+    renderModules(["colecao.organizar", "alerta.todas"], { rota: "/collections/3" });
     expect(link("Coleções").className).toContain("sidebar-home-link-active");
     expect(link("Coleções").getAttribute("aria-current")).toBe("page");
     expect(link("Alertas").className).not.toContain("sidebar-home-link-active");

@@ -306,7 +306,7 @@ class TestUsuarioComumNaoEnxergaOImportado:
             headers=api["admin"],
         )
 
-        assert resposta.status_code == 404
+        assert resposta.status_code == 400  # nenhuma colecao recebe permissao
         assert client.get("/workspaces/", headers=api["pessoa"]).json() == []
 
     def test_a_raiz_nao_pode_ser_editada_nem_excluida(self, client, db_session, api):

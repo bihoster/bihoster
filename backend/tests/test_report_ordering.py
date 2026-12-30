@@ -174,6 +174,10 @@ def test_leitor_da_colecao_nao_reordena(client):
     colecao criada: ele ve os relatorios, mas nao pode mudar a ordem."""
     headers, ws, conn = _setup(client)
     a, b = (_add(client, headers, ws, conn, n) for n in ("A", "B"))
+    grupo = next(g["id"] for g in client.get("/groups/", headers=headers).json() if g["is_default"])
+    for report in (a, b):
+        report_id = report["id"] if isinstance(report, dict) else report
+        assert client.put(f"/access-panel/report/{report_id}/group/{grupo}", json={"preset": "ver"}, headers=headers).status_code == 200
     viewer = _headers(_register_and_login(client, "leitor@example.com"))
     assert _names(client, viewer, ws) == ["A", "B"], "o leitor deveria enxergar a colecao"
 

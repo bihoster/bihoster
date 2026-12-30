@@ -17,7 +17,7 @@ Onde cada item será cobrado pelo sistema (etapa de troca da regra):
 - ia.registro: /ai/log;  ia.consumo: /ai/usage;  ia.usar: /ai/chat e o histórico próprio
 - relatorio.editar: PUT do relatório;  relatorio.reordenar: /move;  relatorio.miniatura: /thumbnail
 - assinatura.*: rotas de /subscriptions;  alerta.*: rotas de /alerts
-- relatorio.exportar: /reports/{id}/export-email;  colecao.criar: POST /workspaces;  colecao.todas: GET /workspaces/all
+- relatorio.exportar: /reports/{id}/export-email;  colecao.organizar: POST /workspaces e GET /workspaces/all
 - tv.criar: POST /tvs (ver e modificar cada TV não está aqui: é por TV, na tabela tv_grants, ver core/tv_access.py)
 - assinatura.*-outras e alerta.*-outras: as mesmas rotas, quando o item foi criado por outra pessoa;
 - assinatura.todas: GET /subscriptions (visão do portal todo);  alerta.todas: GET /alerts e /alerts/reports (módulo Alertas);  sistema.versao: GET /system/version, /history e /logs
@@ -46,6 +46,7 @@ CONNECTION = "connection"
 SERVICE = "service"
 
 COLLECTION_VIEW = "colecao.ver"
+COLLECTION_ORGANIZE = "colecao.organizar"
 REPORT_VIEW = "relatorio.ver"
 REPORT_SHARE = "relatorio.compartilhar"
 # Nivel Administrador de um relatorio: alcanca tambem a seguranca e o acesso do modelo semantico dele
@@ -168,8 +169,7 @@ CATALOG: tuple[Permission, ...] = (
         "Gerenciar usuários",
         requires=("membros.ver", "grupos.ver"),
     ),
-    _global("colecao.todas", "Ver todas as coleções", "Abrir a aba Coleções e ver todas, mesmo as que a pessoa não acessa.", "Administração: coleções"),
-    _global("colecao.criar", "Criar coleções", "Cadastrar uma coleção nova no portal.", "Administração: coleções", requires=("colecao.todas",)),
+    _global(COLLECTION_ORGANIZE, "Organizar coleções e publicar relatórios", "Ver todas as coleções, criar, renomear e excluir, e colocar relatórios nelas. Não dá acesso ao conteúdo dos relatórios.", "Administração: coleções"),
     _global("assinatura.todas", "Ver as assinaturas de todo o portal", "Abrir a aba Assinaturas e ver os envios de todas as coleções.", "Administração: coleções"),
     _global(
         "alerta.todas",

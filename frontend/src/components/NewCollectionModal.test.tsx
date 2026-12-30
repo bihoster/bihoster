@@ -32,37 +32,24 @@ beforeEach(() => {
 });
 
 describe("NewCollectionModal", () => {
-  it("nao tem mais a matriz de acesso por grupo: so a caixa de visibilidade, ligada por padrao", () => {
+  it("nao pergunta quem pode ver: a colecao so organiza", () => {
     abrir();
 
-    expect(screen.queryByText("Acesso por grupo")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect((screen.getByLabelText("Todas as pessoas podem ver esta coleção") as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText("Gerenciar usuários")).toBeTruthy();
+    expect(screen.getByText(/A coleção só organiza/)).toBeTruthy();
   });
 
-  it("criar com a caixa ligada manda a colecao visivel para todos", async () => {
+  it("cria a colecao so com os dados dela", async () => {
     abrir();
 
     fireEvent.change(screen.getByPlaceholderText("Nome da coleção"), { target: { value: "Vendas" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar" }));
 
-    await waitFor(() =>
-      expect(createWorkspace).toHaveBeenCalledWith({ name: "Vendas", description: null, icon: null, color: null, everyone_can_view: true }),
-    );
+    await waitFor(() => expect(createWorkspace).toHaveBeenCalledWith({ name: "Vendas", description: null, icon: null, color: null }));
     await waitFor(() => expect(mocks.reloadAndSelect).toHaveBeenCalledWith(12));
     expect(onClose).toHaveBeenCalled();
     expect(mocks.showToast).toHaveBeenCalledWith("Coleção criada.");
-  });
-
-  it("desmarcar a caixa cria uma colecao privada", async () => {
-    abrir();
-
-    fireEvent.change(screen.getByPlaceholderText("Nome da coleção"), { target: { value: "Diretoria" } });
-    fireEvent.click(screen.getByLabelText("Todas as pessoas podem ver esta coleção"));
-    fireEvent.click(screen.getByRole("button", { name: "Criar" }));
-
-    await waitFor(() => expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ everyone_can_view: false })));
   });
 
   it("falha ao criar mostra o erro e nao fecha", async () => {

@@ -11,9 +11,24 @@ import logging
 
 from sqlalchemy.orm import Session
 
-from app.core.access_catalog import GLOBAL, LEGACY_EXPANSIONS, OWN_TO_OTHERS, PRESETS, scope_of, with_implied
+from app.core.access_catalog import (
+    COLLECTION_VIEW,
+    GLOBAL,
+    LEGACY_EXPANSIONS,
+    OWN_TO_OTHERS,
+    PRESETS,
+    REPORT_CAPABLE,
+    REPORT_VIEW,
+    scope_of,
+    with_implied,
+    with_implied_report,
+)
+from app.core.folder_tree import descendants, load_parent_map
 from app.models.access_grant import AccessGrant, AccessInviteGrant, AccessMigrationMark, AccessMigrationStep
 from app.models.group_permission import GroupPermission
+from app.models.report import Report
+from app.models.report_grant import ReportCollection, ReportGrant, ReportInviteGrant
+from app.models.subscription import SubscriptionAccessMark
 from app.models.user import UserRole
 from app.models.workspace import GroupWorkspaceAccess
 
@@ -95,4 +110,78 @@ def migrate_own_scope_split(db: Session) -> int:
     db.add(AccessMigrationStep(name=OWN_SCOPE_STEP))
     db.commit()
     logger.warning("Permissoes de assinaturas e alertas de outras pessoas: %s linhas criadas", created)
+    return created
+
+
+COLLECTION_TO_REPORTS_STEP = "colecao-so-organiza"
+
+
+def migrate_collection_access_to_reports(db: Session) -> int:
+    """A colecao passou a so organizar: o acesso fica no relatorio. Para ninguem perder nada, o que um grupo, uma pessoa
+    ou um convite tinha numa colecao e copiado, item por item, para cada relatorio que aparece nela ou nas de dentro dela
+    (inclusive os que aparecem por vinculo). "Ver a colecao" vira "ver o relatorio"; o que e da colecao em si (publicar,
+    renomear, excluir...) nao e copiado. As linhas antigas ficam intactas, para dar para voltar atras. Roda uma unica
+    vez: depois, relatorio novo numa colecao nao herda nada. Devolve quantas linhas criou."""
+    if db.get(AccessMigrationStep, COLLECTION_TO_REPORTS_STEP):
+        return 0
+
+    parents = load_parent_map(db)
+    reports_in: dict[int, set[int]] = {}
+    for report_id, collection_id in db.query(Report.id, Report.collection_id).all():
+        reports_in.setdefault(collection_id, set()).add(report_id)
+    for report_id, collection_id in db.query(ReportCollection.report_id, ReportCollection.collection_id).all():
+        reports_in.setdefault(collection_id, set()).add(report_id)
+
+    def reports_under(workspace_id: int) -> set[int]:
+        found: set[int] = set()
+        for folder in {workspace_id, *descendants(parents, workspace_id)}:
+            found |= reports_in.get(folder, set())
+        return found
+
+    def report_key(key: str) -> str | None:
+        if key == COLLECTION_VIEW:
+            return REPORT_VIEW
+        return key if key in REPORT_CAPABLE else None
+
+    wanted: dict[tuple, set[str]] = {}
+    for row in db.query(AccessGrant).filter(AccessGrant.workspace_id.isnot(None)).all():
+        key = report_key(row.permission_key)
+        if key is None:
+            continue
+        for report_id in reports_under(row.workspace_id):
+            wanted.setdefault((report_id, row.group_id, row.user_id), set()).add(key)
+    # Quem ja via pela coleção continua vendo mesmo que a assinatura que tambem deu o "ver" acabe
+    for (report_id, _, user_id), keys in wanted.items():
+        if user_id is not None and REPORT_VIEW in with_implied_report(keys):
+            db.query(SubscriptionAccessMark).filter(
+                SubscriptionAccessMark.report_id == report_id, SubscriptionAccessMark.user_id == user_id
+            ).delete(synchronize_session=False)
+    held = {(g.report_id, g.group_id, g.user_id, g.permission_key) for g in db.query(ReportGrant).all()}
+    created = 0
+    for (report_id, group_id, user_id), keys in wanted.items():
+        for key in with_implied_report(keys):
+            if (report_id, group_id, user_id, key) in held:
+                continue
+            db.add(ReportGrant(report_id=report_id, group_id=group_id, user_id=user_id, permission_key=key))
+            created += 1
+
+    # Permissoes reservadas para quem ainda vai se cadastrar
+    invited: dict[tuple, set[str]] = {}
+    for row in db.query(AccessInviteGrant).filter(AccessInviteGrant.workspace_id.isnot(None)).all():
+        key = report_key(row.permission_key)
+        if key is None:
+            continue
+        for report_id in reports_under(row.workspace_id):
+            invited.setdefault((row.email, report_id), set()).add(key)
+    held_invites = {(g.email, g.report_id, g.permission_key) for g in db.query(ReportInviteGrant).all()}
+    for (email, report_id), keys in invited.items():
+        for key in with_implied_report(keys):
+            if (email, report_id, key) in held_invites:
+                continue
+            db.add(ReportInviteGrant(email=email, report_id=report_id, permission_key=key))
+            created += 1
+
+    db.add(AccessMigrationStep(name=COLLECTION_TO_REPORTS_STEP))
+    db.commit()
+    logger.warning("Acesso das colecoes copiado para os relatorios: %s linhas criadas", created)
     return created

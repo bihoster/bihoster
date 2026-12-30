@@ -10,7 +10,7 @@ from app.core.access_migration import OWN_SCOPE_STEP, migrate_own_scope_split
 from app.models.access_grant import AccessGrant, AccessInviteGrant, AccessMigrationStep
 from app.models.alert import ReportAlert
 from app.models.subscription import ReportSubscription
-from tests.test_subscriptions_api import _criar, _headers, _pbi, _url_rel, cenario  # noqa: F401  (cenario e fixture)
+from tests.test_subscriptions_api import _criar, _dar_a_pessoa, _headers, _pbi, _tirar_do_grupo_padrao, _url_rel, cenario  # noqa: F401  (cenario e fixture)
 
 SUBS = ("assinatura.ver", "assinatura.criar", "assinatura.editar", "assinatura.excluir", "assinatura.executar")
 ALERTAS = ("alerta.ver", "alerta.criar", "alerta.editar", "alerta.excluir")
@@ -21,19 +21,13 @@ def _id(client, admin, email):
 
 
 def _dar(client, c, email, ws, chaves):
-    """Da (ou troca) as permissoes avulsas de uma pessoa numa colecao."""
-    uid = _id(client, c.admin, email)
-    resposta = client.put(
-        f"/access/users/{uid}", json={"blocks": [{"workspace_id": ws["id"], "permissions": list(chaves)}]}, headers=c.admin
-    )
-    assert resposta.status_code == 200, resposta.text
+    """Da (ou troca) as permissoes avulsas de uma pessoa nos relatorios de uma colecao."""
+    _dar_a_pessoa(client, c, email, (ws, chaves))
 
 
 def _dar_blocos(client, c, email, por_colecao):
-    """Troca todas as permissoes avulsas de uma pessoa: {colecao: [chaves]}."""
-    blocos = [{"workspace_id": ws["id"], "permissions": list(chaves)} for ws, chaves in por_colecao]
-    uid = _id(client, c.admin, email)
-    assert client.put(f"/access/users/{uid}", json={"blocks": blocos}, headers=c.admin).status_code == 200
+    """Troca todas as permissoes avulsas de uma pessoa: [(colecao, chaves)]."""
+    _dar_a_pessoa(client, c, email, *por_colecao)
 
 
 @pytest.fixture
@@ -43,9 +37,7 @@ def duas_pessoas(client, cenario):
     c.colega = _headers(client, "colega@empresa.com")
     base = ["colecao.ver", *SUBS, *ALERTAS]
     # Tira o papel de editor que o grupo padrao da na colecao A: so valem as avulsas abaixo
-    from tests.access_helpers import grupo_padrao_id, tirar_acesso
-
-    tirar_acesso(client, c.admin, c.ws_a["id"], grupo_padrao_id(client, c.admin))
+    _tirar_do_grupo_padrao(client, c, c.ws_a)
     _dar(client, c, "pessoa@empresa.com", c.ws_a, base)
     _dar(client, c, "colega@empresa.com", c.ws_a, base)
     return c

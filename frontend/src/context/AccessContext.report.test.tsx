@@ -10,21 +10,28 @@ describe("canInReport", () => {
   it("vale o que foi dado direto no relatorio e so nele", () => {
     const access = acesso({ report_permissions: { "10": ["relatorio.ver", "relatorio.exportar"] } });
 
-    expect(access.canInReport("relatorio.exportar", 10, 3)).toBe(true);
-    expect(access.canInReport("relatorio.exportar", 11, 3)).toBe(false);
+    expect(access.canInReport("relatorio.exportar", 10)).toBe(true);
+    expect(access.canInReport("relatorio.exportar", 11)).toBe(false);
     expect(access.canIn("relatorio.exportar", 3)).toBe(false);
   });
 
-  it("vale o que vem da colecao em qualquer relatorio dela", () => {
+  it("o que esta gravado na colecao nao vale no relatorio", () => {
     const access = acesso({ workspace_permissions: { "3": ["colecao.ver", "relatorio.exportar"] } });
 
-    expect(access.canInReport("relatorio.exportar", 99, 3)).toBe(true);
-    expect(access.canInReport("relatorio.exportar", 99, 4)).toBe(false);
+    expect(access.canInReport("relatorio.exportar", 99)).toBe(false);
+  });
+
+  it("sabe se a permissao existe em algum relatorio", () => {
+    const access = acesso({ report_permissions: { "10": ["relatorio.ver", "relatorio.exportar"] } });
+
+    expect(access.canInAnyReport("relatorio.exportar")).toBe(true);
+    expect(access.canInAnyReport("relatorio.editar")).toBe(false);
+    expect(acesso({ is_admin: true }).canInAnyReport("relatorio.editar")).toBe(true);
   });
 
   it("administrador pode tudo e sem ids nao pode nada", () => {
-    expect(acesso({ is_admin: true }).canInReport("relatorio.exportar", 1, 1)).toBe(true);
-    expect(acesso({}).canInReport("relatorio.exportar", null, null)).toBe(false);
+    expect(acesso({ is_admin: true }).canInReport("relatorio.exportar", 1)).toBe(true);
+    expect(acesso({}).canInReport("relatorio.exportar", null)).toBe(false);
   });
 });
 

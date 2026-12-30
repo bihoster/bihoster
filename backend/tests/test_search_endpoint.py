@@ -1,6 +1,7 @@
 """Testes da rota GET /search/: ranking, colecoes nos resultados, acento e controle de acesso."""
 
-from tests.access_helpers import tirar_acesso
+from tests.access_helpers import grupo_padrao_id
+from tests.conftest import dar_na_colecao
 
 
 def _register_and_login(client, email: str) -> dict:
@@ -145,11 +146,6 @@ def test_usuario_sem_acesso_nao_ve_colecao_nem_relatorio(client):
     secreta = _make_workspace(client, admin, "Diretoria Secreta")
     _make_report(client, admin, secreta, connection, "Folha da diretoria")
 
-    # Toda colecao nova da acesso de leitor ao grupo padrao; tira, pra ficar so com o admin
-    groups = client.get("/groups/", headers=admin).json()
-    default_group = next(g for g in groups if g["is_default"])
-    tirar_acesso(client, admin, secreta["id"], default_group["id"])
-
     outro = _register_and_login(client, "outro@example.com")
 
     assert _search(client, outro, "diretoria") == []
@@ -157,13 +153,14 @@ def test_usuario_sem_acesso_nao_ve_colecao_nem_relatorio(client):
     assert {entry["kind"] for entry in _search(client, admin, "diretoria")} == {"colecao", "relatorio"}
 
 
-def test_colecao_com_acesso_padrao_aparece_para_qualquer_usuario(client):
-    """Contraponto do teste acima: sem revogar o acesso do grupo padrao, um usuario comum
-    enxerga a colecao e os relatorios dela, igual ao resto do app."""
+def test_colecao_com_relatorio_dado_a_todos_aparece_para_qualquer_usuario(client, db_session):
+    """Contraponto do teste acima: com o relatorio dado ao grupo "Todos os usuarios", um usuario comum
+    enxerga o relatorio e a colecao em que ele esta."""
     admin = _register_and_login(client, "admin@example.com")
     connection = _make_connection(client, admin)
     aberta = _make_workspace(client, admin, "Comercial Aberta")
     _make_report(client, admin, aberta, connection, "Metas do trimestre")
+    dar_na_colecao(db_session, aberta["id"], ["colecao.ver"], group_id=grupo_padrao_id(client, admin))
 
     outro = _register_and_login(client, "outro@example.com")
 

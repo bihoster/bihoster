@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.search_ranking import match_tier, sort_key
+from app.core.access_engine import effective_access
 from app.core.workspace_deps import get_effective_roles_map
 from app.models.report import Report
 from app.models.report_grant import ReportCollection
@@ -44,12 +45,11 @@ def search_reports(q: str, db: Session = Depends(get_db), current_user: User = D
 
     roles_by_workspace = get_effective_roles_map(db, current_user.id)
     accessible_workspace_ids = list(roles_by_workspace.keys())
-    if not accessible_workspace_ids:
-        return []
 
     workspaces = db.query(Workspace).filter(Workspace.id.in_(accessible_workspace_ids)).all()
     workspaces_by_id = {w.id: w for w in workspaces}
-    reports = db.query(Report).filter(Report.collection_id.in_(accessible_workspace_ids)).all()
+    access = effective_access(db, current_user.id)
+    reports = [r for r in db.query(Report).filter(Report.collection_id.in_(accessible_workspace_ids)).all() if access.can_view_report(r.id)]
     # Relatorios que aparecem numa coleção acessivel por vinculo (a colecao deles pode ser outra, ate a Raiz): entram com
     # a coleção onde a pessoa os enxerga, que e o caminho que abre o relatorio
     shown_in: dict[int, int] = {report.id: report.collection_id for report in reports}
@@ -60,7 +60,7 @@ def search_reports(q: str, db: Session = Depends(get_db), current_user: User = D
         .filter(ReportCollection.collection_id.in_(accessible_workspace_ids))
         .all()
     ):
-        if report.id not in seen_ids:
+        if report.id not in seen_ids and access.can_view_report(report.id):
             seen_ids.add(report.id)
             shown_in[report.id] = folder_id
             reports.append(report)

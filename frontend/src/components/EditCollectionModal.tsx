@@ -9,8 +9,7 @@ import Modal from "./Modal";
 import { useToast } from "../context/ToastContext";
 import { extractErrorMessage } from "../api/client";
 
-/** Editar os dados de uma coleção: nome, descrição, ícone e cor. Quem pode ver e fazer o quê nela (por grupo ou por
- * pessoa) se escolhe em Gerenciar usuários, não aqui. */
+/** Editar os dados de uma coleção: nome, descrição, ícone e cor. A coleção só organiza: o acesso é de cada relatório. */
 export default function EditCollectionModal({
   workspace,
   onSaved,
@@ -79,8 +78,7 @@ export default function EditCollectionModal({
       />
 
       <p className="chat-hint">
-        Para escolher quem pode ver e fazer o quê nesta coleção, use <strong>Gerenciar usuários</strong>, no menu de módulos
-        do canto superior.
+        A coleção só organiza. Quem vê cada relatório se escolhe no próprio relatório.
       </p>
 
       {saveError && (

@@ -366,12 +366,12 @@ def _sniff_image(head: bytes) -> Optional[str]:
     return None
 
 
-def _visible_workspace_ids(db: Session, user: User) -> Optional[set[int]]:
-    """As colecoes que a pessoa ve; None = todas (administrador)."""
+def _visible_report_ids(db: Session, user: User) -> Optional[set[int]]:
+    """Os relatorios que a pessoa pode abrir; None = todos (administrador)."""
     access = effective_access(db, user.id)
     if access.is_admin:
         return None
-    return access.workspace_ids_with("colecao.ver")
+    return access.reports_with("relatorio.ver")
 
 
 def _is_rls(db: Session, report: Report) -> bool:
@@ -429,14 +429,14 @@ def list_people(db: Session = Depends(get_db), current_user: User = Depends(get_
 
 @router.get("/available-reports", response_model=list[ReportChoice])
 def available_reports(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Os relatorios que a pessoa pode colocar numa TV: os das colecoes que ela ve. Quem so olha uma TV nao monta lista."""
+    """Os relatorios que a pessoa pode colocar numa TV: os que ela pode abrir. Quem so olha uma TV nao monta lista."""
     levels = tv_access.levels_for_user(db, current_user.id)
     if tv_access.MODIFY not in levels.values() and not tv_access.can_create(db, current_user.id):
         raise HTTPException(status_code=403, detail="Voce nao tem permissao para essa acao")
-    visible = _visible_workspace_ids(db, current_user)
+    visible = _visible_report_ids(db, current_user)
     query = db.query(Report, Workspace).join(Workspace, Workspace.id == Report.collection_id)
     if visible is not None:
-        query = query.filter(Report.collection_id.in_(visible or {-1}))
+        query = query.filter(Report.id.in_(visible or {-1}))
     rows = query.order_by(Workspace.name, Report.name).all()
     return [ReportChoice(id=r.id, name=r.name, collection_id=w.id, collection_name=w.name) for r, w in rows]
 
@@ -445,8 +445,8 @@ def available_reports(db: Session = Depends(get_db), current_user: User = Depend
 def report_pages(report_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """As paginas de um relatorio, para escolher qual passa na TV (so as escolhidas para o relatorio, se houver)."""
     report = db.query(Report).get(report_id)
-    visible = _visible_workspace_ids(db, current_user)
-    if report is None or (visible is not None and report.collection_id not in visible):
+    visible = _visible_report_ids(db, current_user)
+    if report is None or (visible is not None and report.id not in visible):
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
     connection = embed_router._get_connection_or_error(db, report)
     pages = powerbi.list_pages(embed_router._connection_snapshot(connection), report.pbi_workspace_id, report.pbi_report_id)
@@ -505,8 +505,8 @@ def report_rls(report_id: int, db: Session = Depends(get_db), current_user: User
     """Para a tela de montar a TV: o relatorio tem RLS? a chave geral esta ligada? e quais funcoes a pessoa tem nele (a TV so
     pode usar uma delas)."""
     report = db.query(Report).get(report_id)
-    visible = _visible_workspace_ids(db, current_user)
-    if report is None or (visible is not None and report.collection_id not in visible):
+    visible = _visible_report_ids(db, current_user)
+    if report is None or (visible is not None and report.id not in visible):
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
     if not _is_rls(db, report):
         return ReportRlsOut(rls=False, switch_on=rls_output.switch_on(db), roles=[])
@@ -519,7 +519,7 @@ def replace_items(tv_id: int, data: ItemsIn, db: Session = Depends(get_db), curr
     already = {item.report_id for item in tv.items if item.report_id}
     # (relatorio, funcao) que ja estavam na TV e quem os escolheu: manter o mesmo item nao exige que quem edita tenha a funcao
     kept_roles = {(item.report_id, item.rls_role): item.rls_role_user_id for item in tv.items if item.rls_role}
-    visible = _visible_workspace_ids(db, current_user)
+    visible = _visible_report_ids(db, current_user)
     old_images = {item.image_url for item in tv.items if item.image_url}
     # Imagens baixadas dos itens de antes: o item igual (mesmo relatorio, pagina e funcao) as leva junto, sem baixar de novo
     old_shots: dict[tuple, list[TvItem]] = {}
@@ -541,7 +541,7 @@ def replace_items(tv_id: int, data: ItemsIn, db: Session = Depends(get_db), curr
             # Um relatorio que ja estava na TV continua valendo mesmo para quem nao o enxerga (outra pessoa o colocou);
             # um relatorio novo so entra se quem monta a lista o enxerga e ele nao tem seguranca por linha.
             if report.id not in already:
-                if visible is not None and report.collection_id not in visible:
+                if visible is not None and report.id not in visible:
                     raise HTTPException(status_code=403, detail="Voce nao tem acesso ao relatorio escolhido")
             if _is_rls(db, report):
                 role = (entry.rls_role or "").strip()

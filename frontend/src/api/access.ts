@@ -99,8 +99,6 @@ export interface ReportFilters {
   search?: string;
   user_id?: number;
   group_id?: number;
-  /** "global" ou o id de uma coleção. */
-  scope?: string;
   permission?: string;
   only_direct?: boolean;
 }
@@ -129,7 +127,6 @@ export async function getAccessReport(filters: ReportFilters): Promise<ReportRow
   if (filters.search?.trim()) params.search = filters.search.trim();
   if (filters.user_id !== undefined) params.user_id = filters.user_id;
   if (filters.group_id !== undefined) params.group_id = filters.group_id;
-  if (filters.scope) params.scope = filters.scope;
   if (filters.permission) params.permission = filters.permission;
   if (filters.only_direct) params.only_direct = true;
   const { data } = await api.get("/access/report", { params });

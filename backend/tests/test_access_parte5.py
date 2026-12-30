@@ -112,12 +112,7 @@ class TestReverterExigeAPermissaoDoQueSeDesfaz:
         _dar(client, cenario, globais=["auditoria.reverter"])
         assert client.post(f"/audit/{registro}/revert", json={}, headers=cenario["pessoa"]).status_code == 403
 
-        # Editar uma coleção diferente também não basta
-        outra = client.post("/workspaces/", json={"name": "Outra"}, headers=cenario["admin"]).json()["id"]
-        _dar(client, cenario, globais=["auditoria.reverter"], por_colecao={outra: ["colecao.editar"]})
-        assert client.post(f"/audit/{registro}/revert", json={}, headers=cenario["pessoa"]).status_code == 403
-
-        _dar(client, cenario, globais=["auditoria.reverter"], por_colecao={ws: ["colecao.editar"]})
+        _dar(client, cenario, globais=["auditoria.reverter", "colecao.organizar"])
         resposta = client.post(f"/audit/{registro}/revert", json={}, headers=cenario["pessoa"])
         assert resposta.status_code == 200, resposta.text
         assert client.get(f"/workspaces/{ws}", headers=cenario["admin"]).json()["name"] == "Vendas"

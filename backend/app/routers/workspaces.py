@@ -9,17 +9,14 @@ from app.core.access_deps import require_global_permission, require_workspace_pe
 from app.core.access_engine import can_global, can_in_workspace
 from app.core.folder_tree import load_parent_map, validate_parent, visible_with_path
 from app.core.root_collection import ensure_root_collection, stop_sends_of_unpublished_reports
-from app.core.access_roles import give_user_role
 from app.core.audit import log_action
 from app.core.audit_revert import WORKSPACE_UPDATE, changed_fields
 from app.core.database import get_db
 from app.core.root_collection import is_system_workspace
 from app.core.slug import slugify
 from app.core.workspace_deps import (
-    ensure_default_group_access,
     get_effective_role,
     get_effective_roles_map,
-    is_platform_admin,
     require_workspace_member,
 )
 from app.models.access_grant import AccessGrant, AccessInviteGrant
@@ -75,7 +72,7 @@ def list_my_workspaces(db: Session = Depends(get_db), current_user: User = Depen
 
 
 @router.get("/all", response_model=list[WorkspaceOut])
-def list_all_workspaces(db: Session = Depends(get_db), current_user: User = Depends(require_global_permission("colecao.todas"))):
+def list_all_workspaces(db: Session = Depends(get_db), current_user: User = Depends(require_global_permission("colecao.organizar"))):
     """Todas as colecoes do sistema -- usado no painel de gestao (quem tem 'ver todas as coleções').
     O papel devolvido e sempre admin: a tela de gestao so usa a lista, o papel de verdade vem de /workspaces/."""
     workspaces = db.query(Workspace).filter(Workspace.system_key.is_(None)).order_by(Workspace.name).all()
@@ -125,7 +122,7 @@ def _check_parent(db: Session, actor: User, workspace_id: int | None, parent_id:
     if parent is not None and parent.system_key is not None:
         raise HTTPException(status_code=400, detail="Nao da para criar coleções dentro da Raiz")
     if parent_id is None:
-        allowed = can_global(db, actor.id, "colecao.criar")
+        allowed = can_global(db, actor.id, "colecao.organizar")
     else:
         allowed = can_in_workspace(db, actor.id, "colecao.criar-subpasta", parent_id)
     if not allowed:
@@ -161,13 +158,6 @@ def create_workspace(
             if attempt == 4:
                 raise HTTPException(status_code=409, detail="Nao foi possivel gerar um identificador unico para essa colecao -- tente novamente")
     db.refresh(workspace)
-
-    if data.everyone_can_view:
-        ensure_default_group_access(db, workspace.id, UserRole.viewer)
-    if not is_platform_admin(db, current_user.id):
-        # Quem cria uma colecao sem ser administrador da plataforma passa a ser administrador dela; sem isso nao poderia nem edita-la
-        give_user_role(db, current_user.id, workspace.id, UserRole.admin)
-        db.commit()
 
     log_action(db, action="create", entity="workspace", user_id=current_user.id, workspace_id=workspace.id, details=workspace.name)
     return _to_out(workspace, UserRole.admin)

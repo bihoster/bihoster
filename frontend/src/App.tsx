@@ -53,7 +53,7 @@ function WorkspaceGate() {
 
   if (!currentWorkspace) {
     // Quem pode ver os analiticos ou o log geral, mas nao tem colecao nem pode criar uma, nao precisa de colecao para usar o painel
-    if ((analytics.canView || access.can("auditoria.ver")) && !access.can("colecao.criar")) return <AnalyticsOnly />;
+    if ((analytics.canView || access.can("auditoria.ver")) && !access.can("colecao.organizar")) return <AnalyticsOnly />;
     return <WorkspaceOnboarding />;
   }
 

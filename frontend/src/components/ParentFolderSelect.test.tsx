@@ -22,7 +22,7 @@ function renderSelect(me: Partial<MyAccess>, props: Partial<Parameters<typeof Pa
 
 describe("ParentFolderSelect", () => {
   it("so lista as coleções onde a pessoa pode criar subcoleções, e a opcao de topo se pode criar colecoes", () => {
-    renderSelect({ global_permissions: ["colecao.criar"], workspace_permissions: { "1": ["colecao.criar-subpasta"] } });
+    renderSelect({ global_permissions: ["colecao.organizar"], workspace_permissions: { "1": ["colecao.criar-subpasta"] } });
 
     const opcoes = screen.getAllByRole("option").map((o) => o.textContent);
     expect(opcoes).toEqual(["Nenhuma (coleção de topo)", "Financeiro"]);
@@ -36,7 +36,7 @@ describe("ParentFolderSelect", () => {
 
   it("some quando a pessoa nao pode criar subcoleção em lugar nenhum", () => {
     const { container } = render(
-      <AccessContext.Provider value={buildAccess({ is_admin: false, global_permissions: ["colecao.criar"], workspace_permissions: {} })}>
+      <AccessContext.Provider value={buildAccess({ is_admin: false, global_permissions: ["colecao.organizar"], workspace_permissions: {} })}>
         <ParentFolderSelect workspaces={[ws(1, "Financeiro")]} value={null} onChange={() => {}} />
       </AccessContext.Provider>,
     );

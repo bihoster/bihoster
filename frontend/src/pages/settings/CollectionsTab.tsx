@@ -100,22 +100,18 @@ function CollectionCard({ workspace, onChanged }: { workspace: Workspace; onChan
 }
 
 export default function CollectionsTab() {
-  const { reload, workspaces: accessible } = useWorkspace();
-  const access = useAccess();
-  const canSeeAll = access.can("colecao.todas");
-  const canCreate = access.can("colecao.criar");
-  // Com "ver todas as colecoes" a lista e a de todas as colecoes do sistema; quem so pode criar ve as que acessa
-  const [allWorkspaces, setAllWorkspaces] = useState<Workspace[] | null>(null);
+  const { reload } = useWorkspace();
+  // So chega aqui quem organiza colecoes: a lista e a de todas as colecoes do sistema
+  const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
-    if (!canSeeAll) return;
     try {
-      setAllWorkspaces(await workspacesApi.listAllWorkspaces());
+      setWorkspaces(await workspacesApi.listAllWorkspaces());
     } catch {
-      setAllWorkspaces([]);
+      setWorkspaces([]);
     }
-  }, [canSeeAll]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -127,7 +123,6 @@ export default function CollectionsTab() {
     await reload();
   }
 
-  const workspaces = canSeeAll ? allWorkspaces : accessible;
   if (workspaces === null) {
     return <SkeletonList count={3} />;
   }
@@ -136,15 +131,13 @@ export default function CollectionsTab() {
     <div className="settings-section">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <h2 className="settings-section-title">Coleções</h2>
-        {canCreate && (
-          <button className="btn btn-secondary btn-sm" onClick={() => setCreating(true)}>
-            + Nova coleção
-          </button>
-        )}
+        <button className="btn btn-secondary btn-sm" onClick={() => setCreating(true)}>
+          + Nova coleção
+        </button>
       </div>
       <p className="settings-section-desc">
-        {canSeeAll ? "Aqui você vê todas as coleções" : "Aqui você vê as coleções que tem acesso"} e muda nome, descrição, ícone e cor. Quem pode ver
-        e fazer o quê em cada uma, por grupo ou por pessoa, se escolhe em <strong>Gerenciar usuários</strong>.
+        Aqui você vê todas as coleções e muda nome, descrição, ícone e cor. A coleção só organiza: quem vê cada relatório
+        se escolhe no próprio relatório.
       </p>
       {creating && <NewCollectionModal onClose={() => setCreating(false)} />}
       {workspaces.length === 0 ? (

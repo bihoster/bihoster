@@ -16,6 +16,10 @@ from app.core import access_catalog
 from app.core.access_engine import EffectiveAccess, effective_access
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_grant import AccessGrant
+from app.models.connection_grant import ConnectionGrant
+from app.models.dataset_grant import DatasetGrant
+from app.models.report_grant import ReportGrant
+from app.models.service import ServiceGrant
 from app.models.user import User
 from app.models.workspace import Group
 
@@ -41,7 +45,8 @@ def keys_by_scope_of_rows(rows) -> ScopeKeys:
 
 def current_keys_by_scope(db: Session, subject: dict) -> ScopeKeys:
     """As permissões que um grupo ou uma pessoa têm agora; `subject` é {"group_id": id} ou {"user_id": id}."""
-    return keys_by_scope_of_rows(db.query(AccessGrant).filter_by(**subject).all())
+    # As linhas antigas por coleção nao valem mais: ficam guardadas e nao entram na conta
+    return keys_by_scope_of_rows(db.query(AccessGrant).filter_by(**subject).filter(AccessGrant.workspace_id.is_(None)).all())
 
 
 def _holds(access: EffectiveAccess, key: str, scope: int | None) -> bool:
@@ -86,8 +91,18 @@ def check_can_put_in_group(db: Session, actor: User, group: Group) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="So um administrador da plataforma coloca alguem no grupo Administradores",
         )
-    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group.id).all()
-    missing = [row.permission_key for row in rows if not _holds(access, row.permission_key, row.workspace_id)]
+    rows = db.query(AccessGrant).filter(AccessGrant.group_id == group.id, AccessGrant.workspace_id.is_(None)).all()
+    missing = [row.permission_key for row in rows if not access.has_global(row.permission_key)]
+    # O acesso dado em relatorios, modelos, contas e servicos tambem passa para quem entra no grupo
+    for model, target, held in (
+        (ReportGrant, "report_id", access.report_keys),
+        (DatasetGrant, "dataset_id", access.dataset_keys),
+        (ConnectionGrant, "connection_id", access.connection_keys),
+        (ServiceGrant, "service_id", access.service_keys),
+    ):
+        for row in db.query(model).filter(model.group_id == group.id).all():
+            if row.permission_key not in held(getattr(row, target)):
+                missing.append(row.permission_key)
     if missing:
         raise _deny(f"O grupo {group.name} da permissoes que voce nao tem. Faltam", missing)
 

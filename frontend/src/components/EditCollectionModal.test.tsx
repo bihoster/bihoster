@@ -43,13 +43,13 @@ beforeEach(() => {
 });
 
 describe("EditCollectionModal", () => {
-  it("mostra os dados da coleção e manda escolher o acesso em Gerenciar usuários, sem matriz de grupos", () => {
+  it("mostra os dados da coleção e diz que o acesso é de cada relatório, sem matriz de grupos", () => {
     abrir();
 
     expect(screen.getByText("Editar coleção")).toBeTruthy();
     expect((screen.getByLabelText("Nome da coleção") as HTMLInputElement).value).toBe("Comercial");
     expect((screen.getByLabelText("Descrição da coleção") as HTMLTextAreaElement).value).toBe("Vendas do mês");
-    expect(screen.getByText("Gerenciar usuários")).toBeTruthy();
+    expect(screen.getByText(/A coleção só organiza/)).toBeTruthy();
     expect(screen.queryByText("Acesso por grupo")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
   });

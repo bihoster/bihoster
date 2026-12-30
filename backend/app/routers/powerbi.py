@@ -12,6 +12,7 @@ from app.core.audit import log_view_once
 from app.core.database import get_db
 from app.core.report_lookup import find_report
 from app.core.access_deps import require_report_permission, require_workspace_permission
+from app.core.access_engine import effective_access
 from app.core.workspace_deps import require_workspace_member
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
@@ -371,12 +372,13 @@ def _connection_snapshot(connection: PowerBIConnection) -> SimpleNamespace:
 def collection_refresh_info(
     workspace_id: int,
     db: Session = Depends(get_db),
-    _=Depends(require_workspace_member),
+    current_user: User = Depends(require_workspace_member),
 ):
     """Ultima/proxima atualizacao de TODOS os relatorios da colecao numa chamada so. A tela de
     colecao antes fazia uma requisicao por card; aqui cada dataset e consultado no maximo uma vez
     (varios relatorios dividem o mesmo), em paralelo, e o resultado fica no cache por dataset."""
-    reports = db.query(Report).filter(Report.collection_id == workspace_id).all()
+    access = effective_access(db, current_user.id)
+    reports = [r for r in db.query(Report).filter(Report.collection_id == workspace_id).all() if access.can_view_report(r.id)]
     _prune_expired(_refresh_info_cache)
 
     wanted: dict[tuple[int, str], str] = {}  # (conta, dataset) -> workspace do Power BI

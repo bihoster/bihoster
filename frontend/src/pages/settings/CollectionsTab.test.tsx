@@ -67,7 +67,7 @@ beforeEach(() => {
   mocks.showToast.mockClear();
   mocks.reload.mockClear();
   mocks.permissoes = { "1": EDITAR_E_EXCLUIR, "2": EDITAR_E_EXCLUIR };
-  mocks.globais = ["colecao.todas"];
+  mocks.globais = ["colecao.organizar"];
   mocks.acessiveis = [];
   listAllWorkspaces.mockReset();
   listAllWorkspaces.mockResolvedValue(COLECOES as never);
@@ -113,10 +113,10 @@ describe("CollectionsTab - lista", () => {
     expect(screen.getByText("Saúde")).toBeTruthy();
   });
 
-  it("o texto de ajuda manda escolher o acesso em Gerenciar usuários", async () => {
+  it("o texto de ajuda diz que o acesso é de cada relatório", async () => {
     await abrir();
 
-    expect(screen.getByText("Gerenciar usuários")).toBeTruthy();
+    expect(screen.getByText(/A coleção só organiza/)).toBeTruthy();
     expect(screen.queryByText(/abra o menu da coleção e escolha Editar/)).toBeNull();
   });
 });
@@ -278,8 +278,7 @@ describe("CollectionsTab - cada acao pela sua permissao na coleção", () => {
 });
 
 describe("CollectionsTab - nova coleção", () => {
-  it("quem pode criar coleção vê o botão, que abre e fecha a janela", async () => {
-    mocks.globais = ["colecao.todas", "colecao.criar"];
+  it("o botão de nova coleção abre e fecha a janela", async () => {
     await abrir();
 
     fireEvent.click(screen.getByRole("button", { name: "+ Nova coleção" }));
@@ -287,34 +286,5 @@ describe("CollectionsTab - nova coleção", () => {
 
     fireEvent.click(screen.getByText("fechar nova"));
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("quem não pode criar coleção não vê o botão", async () => {
-    await abrir();
-
-    expect(screen.queryByRole("button", { name: "+ Nova coleção" })).toBeNull();
-  });
-
-  it("quem só pode criar vê as coleções que acessa, sem pedir a lista de todas", async () => {
-    mocks.globais = ["colecao.criar"];
-    mocks.acessiveis = COLECOES;
-    await abrir();
-
-    expect(listAllWorkspaces).not.toHaveBeenCalled();
-    expect(screen.getByText("Comercial")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "+ Nova coleção" })).toBeTruthy();
-  });
-
-  it("quem só pode criar e ainda não acessa nenhuma vê o aviso e o botão", async () => {
-    mocks.globais = ["colecao.criar"];
-    mocks.acessiveis = [];
-    render(
-      <AccessContext.Provider value={buildAccess({ is_admin: false, global_permissions: ["colecao.criar"], workspace_permissions: {} })}>
-        <CollectionsTab />
-      </AccessContext.Provider>,
-    );
-
-    expect(screen.getByText("Nenhuma coleção disponível.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "+ Nova coleção" })).toBeTruthy();
   });
 });

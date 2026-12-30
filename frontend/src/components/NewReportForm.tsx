@@ -33,7 +33,7 @@ export default function NewReportForm({
   const { currentWorkspace, workspaces } = useWorkspace();
   const access = useAccess();
   const targetId = workspaceId ?? currentWorkspace?.id;
-  const canThumbnail = !!editingReport && targetId != null && access.canIn("relatorio.miniatura", targetId);
+  const canThumbnail = !!editingReport && access.canInReport("relatorio.miniatura", editingReport.id);
   const [coverPage, setCoverPage] = useState(editingReport?.cover_page ?? "");
   const [refreshThumbnail, setRefreshThumbnail] = useState(false);
   const [removeThumbnail, setRemoveThumbnail] = useState(false);

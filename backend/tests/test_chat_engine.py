@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.conftest import liberar_colecoes
+
 from app.core import ai_providers, ai_report_settings, chat_dataset, chat_engine, chat_images
 from app.core.ai_providers import AIError, AIResult
 from app.core.chat_dataset import ChatDataError, ChatQueryResult, DatasetSchema, SchemaColumn, SchemaTable
@@ -75,6 +77,7 @@ def cenario(db_session, make_user, make_workspace):
     )
     db_session.add(relatorio)
     db_session.commit()
+    liberar_colecoes(db_session)
     return SimpleNamespace(db=db_session, usuario=usuario, colecao=colecao, conexao=conexao, relatorio=relatorio)
 
 
@@ -177,6 +180,7 @@ class TestCandidatos:
         rel = Report(**{**padrao, **campos})
         cenario.db.add(rel)
         cenario.db.commit()
+        liberar_colecoes(cenario.db)
         return rel
 
     def _nomes(self, cenario, user_id=None):
@@ -938,6 +942,7 @@ class TestMensagemQueNaoEPergunta:
         )
         cenario.db.add(outro)
         cenario.db.commit()
+        liberar_colecoes(cenario.db)
         cenario.outro = outro
         return cenario
 
@@ -1059,6 +1064,7 @@ class TestVariosRelatorios:
         )
         cenario.db.add(outro)
         cenario.db.commit()
+        liberar_colecoes(cenario.db)
         cenario.outro = outro
         return cenario
 

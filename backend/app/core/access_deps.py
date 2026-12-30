@@ -154,6 +154,14 @@ def require_any_workspace_permission(*keys: str):
     return dependency
 
 
+def require_report_editor_or_publisher(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)) -> User:
+    """A lista do Power BI no formulario de relatorio: quem cadastra em alguma coleção ou edita algum relatorio."""
+    access = effective_access(db, current_user.id)
+    if not access.is_admin and not access.workspace_ids_with("relatorio.publicar") and not access.reports_with("relatorio.editar"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DENIED_GLOBAL)
+    return current_user
+
+
 def require_any_global_permission(*keys: str):
     """Para rotas que servem a mais de uma área (a lista de permissões serve a Membros e a Grupos): passa quem tem ao
     menos um destes itens."""

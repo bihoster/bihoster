@@ -8,9 +8,15 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.core import powerbi, report_delivery, subscription_runner
+from app.core.access_roles import keys_of_role
+from app.models.access_grant import AccessGrant
 from app.models.audit_log import AuditLog
+from app.models.report import Report
+from app.models.report_grant import ReportGrant
 from app.models.subscription import ReportSubscription, SubscriptionRun
-from tests.access_helpers import dar_papel, grupo_padrao_id
+from app.models.user import UserRole
+from tests.access_helpers import grupo_padrao_id
+from tests.conftest import dar_na_colecao
 
 PASSWORD = "SenhaForte123"
 PAYLOAD = {
@@ -36,7 +42,7 @@ def _pbi(rls=False):
 
 
 @pytest.fixture
-def cenario(client):
+def cenario(client, db_session):
     """admin; `pessoa` (comum) e EDITORA na colecao A e LEITORA na B; um relatorio em cada colecao;
     e-mail configurado com dominios permitidos."""
     admin = _headers(client, "admin@empresa.com")
@@ -52,18 +58,37 @@ def cenario(client):
 
     def colecao(nome, papel):
         ws = client.post("/workspaces/", json={"name": nome}, headers=admin).json()
-        dar_papel(client, admin, ws["id"], grupo_padrao_id(client, admin), papel)
         rel = client.post(
             f"/workspaces/{ws['id']}/reports/",
             json={"name": f"Relatorio {nome}", "powerbi_connection_id": conn["id"], "pbi_workspace_id": "pbi-ws",
                   "pbi_report_id": f"pbi-{nome}", "pbi_dataset_id": "ds-1"},
             headers=admin,
         ).json()
+        dar_na_colecao(db_session, ws["id"], keys_of_role(UserRole(papel)), group_id=grupo_padrao_id(client, admin))
         return ws, rel
 
     ws_a, rel_a = colecao("A", "editor")
     ws_b, rel_b = colecao("B", "viewer")
-    return SimpleNamespace(admin=admin, pessoa=pessoa, ws_a=ws_a, rel_a=rel_a, ws_b=ws_b, rel_b=rel_b)
+    return SimpleNamespace(admin=admin, pessoa=pessoa, ws_a=ws_a, rel_a=rel_a, ws_b=ws_b, rel_b=rel_b, db=db_session)
+
+
+def _dar_a_pessoa(client, c, email, *blocos):
+    """Troca o que a pessoa tem avulso por (colecao, itens): vale nos relatorios que a colecao ja tem."""
+    uid = next(u["id"] for u in client.get("/users/", headers=c.admin).json() if u["email"] == email)
+    c.db.query(AccessGrant).filter(AccessGrant.user_id == uid, AccessGrant.workspace_id.isnot(None)).delete()
+    c.db.query(ReportGrant).filter(ReportGrant.user_id == uid).delete()
+    c.db.commit()
+    for ws, chaves in blocos:
+        dar_na_colecao(c.db, ws["id"], list(chaves), user_id=uid)
+
+
+def _tirar_do_grupo_padrao(client, c, ws):
+    """Tira do grupo "Todos os usuarios" o que ele tem nos relatorios da colecao."""
+    grupo = grupo_padrao_id(client, c.admin)
+    relatorios = [r.id for r in c.db.query(Report).filter(Report.collection_id == ws["id"])]
+    c.db.query(AccessGrant).filter(AccessGrant.group_id == grupo, AccessGrant.workspace_id == ws["id"]).delete()
+    c.db.query(ReportGrant).filter(ReportGrant.group_id == grupo, ReportGrant.report_id.in_(relatorios)).delete()
+    c.db.commit()
 
 
 def _url_rel(ws, rel):
@@ -90,11 +115,14 @@ class TestPermissao:
         assert resp.json()["created_by_name"] == "Pessoa"
 
     def test_leitor_da_colecao_nao_cria_nem_ve(self, client, cenario):
+        assert _criar(client, cenario, ws=cenario.ws_b, rel=cenario.rel_b).status_code == 201
         resp = _criar(client, cenario, headers=cenario.pessoa, ws=cenario.ws_b, rel=cenario.rel_b)
 
         assert resp.status_code == 403
         assert client.get(_url_rel(cenario.ws_b, cenario.rel_b), headers=cenario.pessoa).status_code == 403
-        assert client.get(f"/workspaces/{cenario.ws_b['id']}/subscriptions", headers=cenario.pessoa).status_code == 403
+        # Quem ve um relatorio enxerga a colecao dele, mas a lista so traz o que a pessoa pode ver
+        lista = client.get(f"/workspaces/{cenario.ws_b['id']}/subscriptions", headers=cenario.pessoa)
+        assert lista.status_code == 200 and lista.json() == []
 
     def test_o_mesmo_usuario_e_editor_numa_colecao_e_leitor_noutra(self, client, cenario):
         assert _criar(client, cenario, headers=cenario.pessoa).status_code == 201
@@ -114,12 +142,25 @@ class TestPermissao:
         sub_b = _criar(client, cenario, ws=cenario.ws_b, rel=cenario.rel_b).json()
         # A pessoa e editora da A: usa o id da colecao A com o id da assinatura da B
         base = f"/workspaces/{cenario.ws_a['id']}/subscriptions/{sub_b['id']}"
+        url_rel_trocado = f"/workspaces/{cenario.ws_a['id']}/reports/{cenario.rel_b['id']}/subscriptions"
 
-        assert client.get(base, headers=cenario.pessoa).status_code == 404
-        assert client.put(base, json={"enabled": False}, headers=cenario.pessoa).status_code == 404
-        assert client.delete(base, headers=cenario.pessoa).status_code == 404
-        assert client.get(base + "/runs", headers=cenario.pessoa).status_code == 404
-        assert client.get(f"/workspaces/{cenario.ws_a['id']}/reports/{cenario.rel_b['id']}/subscriptions", headers=cenario.pessoa).status_code == 404
+        def respostas():
+            return [
+                client.get(base, headers=cenario.pessoa).status_code,
+                client.put(base, json={"enabled": False}, headers=cenario.pessoa).status_code,
+                client.delete(base, headers=cenario.pessoa).status_code,
+                client.get(base + "/runs", headers=cenario.pessoa).status_code,
+            ]
+
+        # Sem o item no relatorio da B: 403, igual a assinatura que nao existe
+        assert respostas() == [403, 403, 403, 403]
+        assert client.get(url_rel_trocado, headers=cenario.pessoa).status_code == 403
+
+        # Mesmo com todos os itens no relatorio da B, o endereco da colecao A nao alcanca a assinatura
+        _dar_a_pessoa(client, cenario, "pessoa@empresa.com", (cenario.ws_b, keys_of_role(UserRole.editor)))
+        assert respostas() == [404, 404, 404, 404]
+        assert client.get(url_rel_trocado, headers=cenario.pessoa).status_code == 403
+        assert client.get(url_rel_trocado, headers=cenario.admin).status_code == 404
 
     def test_sem_login_nada_funciona(self, client, cenario):
         assert client.get(f"/workspaces/{cenario.ws_a['id']}/subscriptions").status_code == 401
@@ -137,17 +178,12 @@ class TestPermissao:
 
     def test_editor_com_o_item_qualquer_dominio_nao_depende_da_lista(self, client, cenario):
         client.put("/settings/email/", json={"email_allowed_domains": ""}, headers=cenario.admin)
-        pessoa_id = next(u["id"] for u in client.get("/users/", headers=cenario.admin).json() if u["email"] == "pessoa@empresa.com")
         assert _criar(client, cenario, headers=cenario.pessoa).status_code == 403
 
-        client.put(
-            f"/access/users/{pessoa_id}",
-            json={"blocks": [{"workspace_id": cenario.ws_a["id"], "permissions": ["assinatura.qualquer-dominio"]}]},
-            headers=cenario.admin,
-        )
+        _dar_a_pessoa(client, cenario, "pessoa@empresa.com", (cenario.ws_a, ["assinatura.qualquer-dominio"]))
 
         assert _criar(client, cenario, headers=cenario.pessoa).status_code == 201
-        # O item vale só na coleção em que foi dado
+        # O item vale só no relatório em que foi dado
         assert _criar(client, cenario, headers=cenario.pessoa, ws=cenario.ws_b, rel=cenario.rel_b).status_code == 403
 
     def test_visao_geral_so_para_administrador(self, client, cenario):
@@ -384,12 +420,7 @@ class TestEdicaoPausaEExclusao:
         from app.core.access_catalog import with_implied
 
         sub = _criar(client, cenario).json()  # criada pelo admin
-        pessoa_id = next(u["id"] for u in client.get("/users/", headers=cenario.admin).json() if u["email"] == "pessoa@empresa.com")
-        client.put(
-            f"/access/users/{pessoa_id}",
-            json={"blocks": [{"workspace_id": cenario.ws_a["id"], "permissions": with_implied(["assinatura.editar-outras"])}]},
-            headers=cenario.admin,
-        )
+        _dar_a_pessoa(client, cenario, "pessoa@empresa.com", (cenario.ws_a, with_implied(["assinatura.editar-outras"])))
 
         resp = client.put(self._base(cenario, sub), json={"name": "Renomeada"}, headers=cenario.pessoa)
 

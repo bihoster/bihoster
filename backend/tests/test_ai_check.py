@@ -8,6 +8,7 @@ import pytest
 from app.core import chat_dataset
 from app.core.chat_dataset import ChatDataError, DatasetSchema, Eligibility, SchemaColumn, SchemaTable
 from app.core.workspace_deps import ensure_default_group_access
+from tests.conftest import liberar_colecoes
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
 from app.models.workspace import Workspace
@@ -74,6 +75,7 @@ class TestPermissao:
 
     def test_quem_so_usa_o_chat_nao_diagnostica(self, client, admin, pessoa, relatorio, db_session):
         ensure_default_group_access(db_session, relatorio.collection_id)
+        liberar_colecoes(db_session)
         grupo = client.post("/groups/", json={"name": "Usuarios"}, headers=admin).json()["id"]
         client.post(f"/groups/{grupo}/members", json={"email": "pessoa@example.com"}, headers=admin)
         dar_permissoes_do_grupo(client, admin, grupo, ["ia.usar"])
@@ -91,6 +93,7 @@ class TestPermissao:
 
     def test_quem_gerencia_a_ia_e_ve_a_colecao_diagnostica(self, client, admin, pessoa, relatorio, db_session):
         ensure_default_group_access(db_session, relatorio.collection_id)
+        liberar_colecoes(db_session)
         _dar_gerenciar_ia(client, admin)
 
         with patch.object(chat_dataset, "check_eligibility", return_value=Eligibility(True, None)), patch.object(

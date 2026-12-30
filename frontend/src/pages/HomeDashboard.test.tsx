@@ -211,12 +211,12 @@ describe("HomeDashboard", () => {
     }
   });
 
-  it("as permissoes valem pela colecao do relatorio", async () => {
-    mocks.access = { is_admin: false, global_permissions: [], workspace_permissions: { "1": ["relatorio.editar"] } };
+  it("as permissoes valem pelo que foi dado em cada relatorio", async () => {
+    mocks.access = { is_admin: false, global_permissions: [], workspace_permissions: {}, report_permissions: { "10": ["relatorio.editar"] } };
     renderDashboard();
     await screen.findByText("Vendas");
 
-    // Vendas esta na colecao 1 e Caixa na 2
+    // So o primeiro (Vendas) pode ser editado
     fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[0]);
     expect(await screen.findByText("Editar")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Mais opções" })[1]);

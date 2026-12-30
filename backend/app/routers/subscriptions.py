@@ -13,6 +13,7 @@ from app.core.email_sender import allowed_domains, disallowed_recipients, load_s
 from app.core.rate_limit import limiter
 from app.core.access_deps import DENIED_WORKSPACE, require_global_permission, require_report_permission, require_workspace_permission
 from app.core.access_engine import can_in_workspace, effective_access
+from app.core.workspace_deps import require_workspace_member
 from app.core.access_ownership import can_act, can_in_report, require_can_act
 from app.models.report import Report
 from app.models.settings import AppSettings
@@ -190,7 +191,7 @@ def _visible(db: Session, user: User, workspace_id: int, subs: list[ReportSubscr
 
 
 @router.get("/subscriptions", response_model=list[SubscriptionOut])
-def list_workspace_subscriptions(workspace_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_workspace_permission("assinatura.ver"))):
+def list_workspace_subscriptions(workspace_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_workspace_member)):
     # Lista da colecao inteira: continua exigindo a colecao (quem so recebeu um relatorio nao enxerga os outros)
     subs = (
         db.query(ReportSubscription)
@@ -199,6 +200,8 @@ def list_workspace_subscriptions(workspace_id: int, db: Session = Depends(get_db
         .order_by(ReportSubscription.id)
         .all()
     )
+    access = effective_access(db, current_user.id)
+    subs = [s for s in subs if access.has_in_report("assinatura.ver", s.report_id)]
     return [_out(db, s, current_user) for s in _visible(db, current_user, workspace_id, subs)]
 
 

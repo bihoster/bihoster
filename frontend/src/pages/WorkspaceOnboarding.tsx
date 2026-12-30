@@ -31,7 +31,7 @@ export default function WorkspaceOnboarding() {
     }
   }
 
-  const canCreateCollection = useAccess().can("colecao.criar");
+  const canCreateCollection = useAccess().can("colecao.organizar");
   // Textos da marca: o titulo padrao leva o nome da pessoa; a mensagem personalizada vale para quem nao pode criar coleção
   const texts = noticeScreenTexts("noAccess", settings);
   const title = customText(settings?.no_access_title) ?? `Bem-vindo, ${formatPersonName(user?.name ?? "")}`;

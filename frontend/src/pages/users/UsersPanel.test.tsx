@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as accessApi from "../../api/access";
 import * as groupsApi from "../../api/groups";
 import * as usersApi from "../../api/users";
-import * as workspacesApi from "../../api/workspaces";
 import * as emailApi from "../../api/emailSettings";
 import * as schedulesApi from "../../api/schedules";
 import type { PendingInvite, UserDirectoryEntry, UserGroup } from "../../api/users";
@@ -48,21 +47,19 @@ vi.mock("../../api/access", async (importOriginal) => ({
   setGrants: vi.fn(),
   grantByEmail: vi.fn(),
 }));
-vi.mock("../../api/workspaces", () => ({ listAllWorkspaces: vi.fn() }));
 
 const getCatalog = vi.mocked(accessApi.getAccessCatalog);
 const getReport = vi.mocked(accessApi.getAccessReport);
 const grantByEmail = vi.mocked(accessApi.grantByEmail);
 const listGroupsGrants = vi.mocked(accessApi.listGroupsGrants);
-const listWorkspaces = vi.mocked(workspacesApi.listAllWorkspaces);
 
 const CATALOGO: accessApi.AccessCatalog = {
   permissions: [
-    { key: "colecao.ver", label: "Ver a coleção", description: "Entrar na coleção.", scope: "workspace", section: "Coleção", feature: null, feature_label: null, feature_description: null, requires: [] },
-    { key: "relatorio.excluir", label: "Excluir relatório", description: "Remover relatório.", scope: "workspace", section: "Relatórios", feature: null, feature_label: null, feature_description: null, requires: ["colecao.ver"] },
+    { key: "membros.ver", label: "Ver os membros", description: "Ver as pessoas.", scope: "global", section: "Membros", feature: null, feature_label: null, feature_description: null, requires: [] },
+    { key: "membros.remover", label: "Remover membros", description: "Remover pessoas.", scope: "global", section: "Membros", feature: null, feature_label: null, feature_description: null, requires: ["membros.ver"] },
     { key: "ia.usar", label: "Usar o chat de IA", description: "Conversar com a IA.", scope: "global", section: "Inteligência artificial", feature: null, feature_label: null, feature_description: null, requires: [] },
   ],
-  presets: { leitor: ["colecao.ver"], editor: ["colecao.ver", "relatorio.excluir"], administrador: ["colecao.ver", "relatorio.excluir"] },
+  presets: { leitor: ["membros.ver"], editor: ["membros.ver", "membros.remover"], administrador: ["membros.ver", "membros.remover"] },
 };
 
 const listUsers = vi.mocked(usersApi.listUsers);
@@ -138,12 +135,11 @@ beforeEach(() => {
   sendWelcomeEmail.mockResolvedValue({ status: "sent", email: "x", kind: "added" });
   blockUser.mockResolvedValue(undefined);
   unblockUser.mockResolvedValue(undefined);
-  for (const fn of [listUsers, listInvites, generateResetLink, deleteUser, listGroups, addGroupMember, inviteGroupMember, getCatalog, getReport, grantByEmail, listWorkspaces, listGroupsGrants]) fn.mockReset();
+  for (const fn of [listUsers, listInvites, generateResetLink, deleteUser, listGroups, addGroupMember, inviteGroupMember, getCatalog, getReport, grantByEmail, listGroupsGrants]) fn.mockReset();
   listGroupsGrants.mockResolvedValue([]);
   getCatalog.mockResolvedValue(CATALOGO);
   getReport.mockResolvedValue([]);
   grantByEmail.mockResolvedValue({ status: "applied" });
-  listWorkspaces.mockResolvedValue([{ id: 1, name: "Vendas" } as workspacesApi.Workspace]);
   listGroups.mockResolvedValue(GRUPOS as never);
   addGroupMember.mockResolvedValue(undefined as never);
   inviteGroupMember.mockResolvedValue({ status: "added", email: "nova@exemplo.com" });
@@ -764,11 +760,11 @@ const LINHA_DA_MARIA: accessApi.ReportRow = {
   email: "pessoa2@exemplo.com",
   is_admin: false,
   groups: [{ name: "Dados", is_default: false }],
-  workspace_id: 1,
-  scope_label: "Vendas",
+  workspace_id: null,
+  scope_label: "Em todo o sistema",
   permissions: [
-    { key: "colecao.ver", label: "Ver a coleção", groups: ["Dados"], direct: false },
-    { key: "relatorio.excluir", label: "Excluir relatório", groups: [], direct: true },
+    { key: "membros.ver", label: "Ver os membros", groups: ["Dados"], direct: false },
+    { key: "membros.remover", label: "Remover membros", groups: [], direct: true },
   ],
 };
 const LINHA_GLOBAL_DA_MARIA: accessApi.ReportRow = {
@@ -809,7 +805,7 @@ describe("UsersPanel - permissões", () => {
     const maria = caixaDePermissoes("Pessoa 02");
     expect(maria.querySelector(".groups-cell-label")?.textContent).toBe("3 permissões");
     expect(maria.querySelector(".groups-cell-extra")?.textContent).toBe("avulsa");
-    expect(maria.title).toContain("Vendas: Ver a coleção, Excluir relatório");
+    expect(maria.title).toContain("Em todo o sistema: Ver os membros, Remover membros");
     expect(caixaDePermissoes("Pessoa 03").textContent).toContain("Nenhuma permissão");
   });
 
@@ -817,11 +813,11 @@ describe("UsersPanel - permissões", () => {
     getReport.mockImplementation(async (filters) => (filters.permission ? [LINHA_DA_MARIA] : []));
     await abrir([pessoa(1), pessoa(2), pessoa(3)]);
 
-    fireEvent.change(screen.getByLabelText("Filtrar por permissão"), { target: { value: "relatorio.excluir" } });
+    fireEvent.change(screen.getByLabelText("Filtrar por permissão"), { target: { value: "membros.remover" } });
 
     await waitFor(() => expect(nomesNaTabela().some((n) => n.includes("Pessoa 02"))).toBe(true));
     expect(nomesNaTabela().some((n) => n.includes("Pessoa 03"))).toBe(false);
-    expect(getReport).toHaveBeenCalledWith(expect.objectContaining({ permission: "relatorio.excluir" }));
+    expect(getReport).toHaveBeenCalledWith(expect.objectContaining({ permission: "membros.remover" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
     await waitFor(() => expect(nomesNaTabela().some((n) => n.includes("Pessoa 03"))).toBe(true));
@@ -850,7 +846,7 @@ describe("UsersPanel - permissões", () => {
   it("Editar, no menu da pessoa, abre a edição com o que vem de grupo marcado e travado", async () => {
     getReport.mockResolvedValue([LINHA_DA_MARIA]);
     vi.mocked(accessApi.getGrants).mockResolvedValue({
-      blocks: [{ workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }],
+      blocks: [{ workspace_id: null, permissions: ["membros.ver", "membros.remover"] }],
       editable: true,
     });
     await abrir([pessoa(1), pessoa(2)]);
@@ -860,12 +856,12 @@ describe("UsersPanel - permissões", () => {
 
     expect(await screen.findByText("Editar membro")).toBeTruthy();
     expect(vi.mocked(accessApi.getGrants)).toHaveBeenCalledWith("user", 2);
-    const verColeção = (await screen.findByLabelText(/^Ver a coleção/)) as HTMLInputElement;
+    const verColeção = (await screen.findByLabelText(/^Ver os membros/)) as HTMLInputElement;
     expect(verColeção.checked).toBe(true);
     expect(verColeção.disabled).toBe(true);
     expect(screen.getByText(/Vem do grupo Dados/)).toBeTruthy();
     // O que é só da pessoa continua livre
-    expect((screen.getByLabelText(/^Excluir relatório/) as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText(/^Remover membros/) as HTMLInputElement).disabled).toBe(false);
   });
 });
 
@@ -902,7 +898,7 @@ describe("UsersPanel - editar pelo menu e visão por grupo", () => {
     vi.mocked(accessApi.getGrants).mockResolvedValue({
       blocks: [
         { workspace_id: null, permissions: ["ia.usar"] },
-        { workspace_id: 1, permissions: ["colecao.ver"] },
+        { workspace_id: 1, permissions: ["membros.ver"] },
       ],
       editable: true,
     });
@@ -923,7 +919,7 @@ describe("UsersPanel - editar pelo menu e visão por grupo", () => {
 
   const GRUPOS_COM_PERMISSOES: accessApi.GroupGrants[] = [
     { group_id: 10, blocks: [], editable: true },
-    { group_id: 20, blocks: [{ workspace_id: null, permissions: ["ia.usar"] }, { workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] }], editable: true },
+    { group_id: 20, blocks: [{ workspace_id: null, permissions: ["ia.usar", "membros.ver", "membros.remover"] }, { workspace_id: 1, permissions: ["membros.ver"] }], editable: true },
     { group_id: 30, blocks: [], editable: true },
   ];
 
@@ -979,9 +975,9 @@ describe("UsersPanel - editar pelo menu e visão por grupo", () => {
     expect(within(cabecalho).getByText("Pessoa 01")).toBeTruthy();
     expect(within(cabecalho).getByText("Pessoa 03")).toBeTruthy();
     expect(within(cabecalho).queryByText("Pessoa 02")).toBeNull();
-    // Pessoas, permissões e coleções com permissão
+    // Pessoas e permissões; o que sobrou gravado por coleção não conta
     const numeros = Array.from(cabecalho.querySelectorAll("dd")).map((dd) => dd.textContent);
-    expect(numeros).toEqual(["2", "3", "1"]);
+    expect(numeros).toEqual(["2", "3"]);
   });
 
   it("o resumo de permissões do grupo não é botão: editar é só pelo menu", async () => {
@@ -1023,22 +1019,6 @@ describe("UsersPanel - adicionar membro com permissões", () => {
     );
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith("Membro adicionado. Permissões salvas."));
     expect(inviteGroupMember).toHaveBeenCalledWith(10, "nova@exemplo.com");
-  });
-
-  it("uma coleção entra com ver e leva o atalho escolhido", async () => {
-    const email = await abrirJanelaDeAdicionar();
-    fireEvent.change(email, { target: { value: "nova@exemplo.com" } });
-    fireEvent.change(screen.getByLabelText("Coleção para adicionar"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar coleção" }));
-    fireEvent.click(screen.getByRole("button", { name: "Editor" }));
-
-    enviar();
-
-    await waitFor(() =>
-      expect(grantByEmail).toHaveBeenCalledWith("nova@exemplo.com", [
-        { workspace_id: 1, permissions: ["colecao.ver", "relatorio.excluir"] },
-      ]),
-    );
   });
 
   it("se as permissões falharem, a pessoa já foi adicionada e o aviso diz o que corrigir", async () => {

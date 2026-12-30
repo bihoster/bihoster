@@ -22,7 +22,6 @@ function abrir(draft: Draft, access: MyAccess | null = null) {
       availablePages={[]}
       reportName="Vendas"
       reportId={34}
-      workspaceId={3}
     />
   );
   render(access ? <AccessContext.Provider value={buildAccess(access)}>{editor}</AccessContext.Provider> : editor);

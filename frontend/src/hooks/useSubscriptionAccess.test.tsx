@@ -6,7 +6,7 @@ import * as emailApi from "../api/emailSettings";
 import { ADMIN_ACCESS, AccessContext, buildAccess } from "../context/AccessContext";
 import { useSubscriptionAccess } from "./useSubscriptionAccess";
 
-const WS = 7;
+const REL_PADRAO = 7;
 const mocks = vi.hoisted(() => ({ user: null as { id: number } | null, me: null as unknown as MyAccess }));
 
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -18,9 +18,9 @@ function wrapper({ children }: { children: ReactNode }) {
   return <AccessContext.Provider value={buildAccess(mocks.me)}>{children}</AccessContext.Provider>;
 }
 
-// O que a pessoa tem na colecao WS; "colecao.ver" ja vem junto
-function naColeção(...chaves: string[]): MyAccess {
-  return { is_admin: false, global_permissions: [], workspace_permissions: { [String(WS)]: ["colecao.ver", ...chaves] } };
+// O que a pessoa tem no relatorio REL_PADRAO; "relatorio.ver" ja vem junto
+function noRelatorio(...chaves: string[]): MyAccess {
+  return { is_admin: false, global_permissions: [], workspace_permissions: {}, report_permissions: { [String(REL_PADRAO)]: ["relatorio.ver", ...chaves] } };
 }
 
 const PERMISSOES_DE_EDITOR = [
@@ -35,7 +35,7 @@ const PERMISSOES_DE_EDITOR = [
   "alerta.excluir",
 ];
 
-const usar = () => renderHook(() => useSubscriptionAccess(WS), { wrapper });
+const usar = () => renderHook(() => useSubscriptionAccess(REL_PADRAO), { wrapper });
 
 /** Espera a consulta ao servidor de e-mail ser feita E a resposta ser aplicada na tela, antes de conferir o resultado */
 async function esperarStatus() {
@@ -47,7 +47,7 @@ async function esperarStatus() {
 
 beforeEach(() => {
   mocks.user = { id: 1 };
-  mocks.me = naColeção(...PERMISSOES_DE_EDITOR, "assinatura.qualquer-dominio");
+  mocks.me = noRelatorio(...PERMISSOES_DE_EDITOR, "assinatura.qualquer-dominio");
   getEmailStatus.mockReset();
   getEmailStatus.mockResolvedValue({ configured: true, allowed_domains: [] });
 });
@@ -61,7 +61,7 @@ describe("useSubscriptionAccess", () => {
     expect(result.current.canAlert).toBe(true);
   });
 
-  it("administrador da plataforma assina em qualquer colecao", async () => {
+  it("administrador da plataforma assina em qualquer relatorio", async () => {
     mocks.me = ADMIN_ACCESS;
     const { result } = usar();
 
@@ -70,7 +70,7 @@ describe("useSubscriptionAccess", () => {
   });
 
   it("sem a permissao de qualquer dominio e sem lista de dominios, ve as assinaturas mas nao cria, edita nem envia", async () => {
-    mocks.me = naColeção(...PERMISSOES_DE_EDITOR);
+    mocks.me = noRelatorio(...PERMISSOES_DE_EDITOR);
     const { result } = usar();
 
     await esperarStatus();
@@ -82,7 +82,7 @@ describe("useSubscriptionAccess", () => {
   });
 
   it("com lista de dominios o editor cria, e recebe a lista", async () => {
-    mocks.me = naColeção(...PERMISSOES_DE_EDITOR);
+    mocks.me = noRelatorio(...PERMISSOES_DE_EDITOR);
     getEmailStatus.mockResolvedValue({ configured: true, allowed_domains: ["empresa.com"] });
     const { result } = usar();
 
@@ -93,7 +93,7 @@ describe("useSubscriptionAccess", () => {
   });
 
   it("leitor nao ve nada e nem consulta o servidor", () => {
-    mocks.me = naColeção();
+    mocks.me = noRelatorio();
     const { result } = usar();
 
     expect(result.current.canSubscribe).toBe(false);
@@ -102,7 +102,7 @@ describe("useSubscriptionAccess", () => {
   });
 
   it("cada acao segue a sua permissao: so ver nao da criar, editar, excluir nem enviar", async () => {
-    mocks.me = naColeção("assinatura.ver", "alerta.ver");
+    mocks.me = noRelatorio("assinatura.ver", "alerta.ver");
     const { result } = usar();
 
     await esperarStatus();
@@ -113,7 +113,7 @@ describe("useSubscriptionAccess", () => {
   });
 
   it("assinaturas e alertas sao independentes", async () => {
-    mocks.me = naColeção("assinatura.ver");
+    mocks.me = noRelatorio("assinatura.ver");
     const { result } = usar();
 
     await esperarStatus();
@@ -122,8 +122,8 @@ describe("useSubscriptionAccess", () => {
     expect(result.current.canAlert).toBe(false);
   });
 
-  it("a permissao vale so na colecao em que foi dada", () => {
-    mocks.me = { is_admin: false, global_permissions: [], workspace_permissions: { "99": ["colecao.ver", "assinatura.ver"] } };
+  it("o que esta gravado na colecao nao vale no relatorio", () => {
+    mocks.me = { is_admin: false, global_permissions: [], workspace_permissions: { "3": ["colecao.ver", "assinatura.ver"] } };
     const { result } = usar();
 
     expect(result.current.canSubscribe).toBe(false);
@@ -166,7 +166,7 @@ describe("useSubscriptionAccess: permissao por relatorio", () => {
     workspace_permissions: {},
     report_permissions: { [String(REL)]: chaves },
   });
-  const usarNoRelatorio = (relatorio = REL) => renderHook(() => useSubscriptionAccess(WS, relatorio), { wrapper });
+  const usarNoRelatorio = (relatorio = REL) => renderHook(() => useSubscriptionAccess(relatorio), { wrapper });
 
   it("o que foi dado so num relatorio vale nele", async () => {
     mocks.me = porRelatorio("assinatura.ver", "assinatura.criar", "assinatura.qualquer-dominio", "alerta.ver");
@@ -179,7 +179,7 @@ describe("useSubscriptionAccess: permissao por relatorio", () => {
     expect(result.current.alerts.create).toBe(false);
   });
 
-  it("nao vale no outro relatorio da mesma colecao", async () => {
+  it("nao vale em outro relatorio", async () => {
     mocks.me = porRelatorio("assinatura.ver", "alerta.ver");
     const { result } = usarNoRelatorio(32);
 

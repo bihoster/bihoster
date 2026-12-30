@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from tests.conftest import dar_na_colecao
 from app.core import report_schedule
 from app.models.alert import ReportAlert
 from app.models.report import Report
@@ -99,14 +100,8 @@ class TestAlertasPorRelatorio:
         assert client.put(_url_alerta(cena["a"], no_b), json={"name": "X"}, headers=cena["ana"]).status_code == 403
         assert client.put(_url_alerta(cena["a"], 9999), json={"name": "X"}, headers=cena["ana"]).status_code == 403
 
-    def test_a_pasta_continua_valendo_para_todos_os_relatorios_dela(self, client, cena):
-        # Quem tem o item na pasta (sem nenhuma linha por relatorio) segue podendo em qualquer relatorio dela
-        r = client.put(
-            f"/access/users/{cena['caio_id']}",
-            json={"blocks": [{"workspace_id": cena["financeiro"].id, "permissions": ["colecao.ver"] + TUDO_DE_ALERTA}]},
-            headers=cena["admin"],
-        )
-        assert r.status_code == 200, r.text
+    def test_o_que_vinha_da_colecao_vale_em_cada_relatorio_depois_da_conversao(self, client, cena, db_session):
+        dar_na_colecao(db_session, cena["financeiro"].id, ["colecao.ver"] + TUDO_DE_ALERTA, user_id=cena["caio_id"])
 
         assert client.get(_url_alertas(cena["a"]), headers=cena["caio"]).status_code == 200
         assert client.get(_url_alertas(cena["b"]), headers=cena["caio"]).status_code == 200

@@ -19,8 +19,6 @@ export default function NewCollectionModal({ onClose }: { onClose: () => void })
   const [description, setDescription] = useState("");
   const [icon, setIcon] = useState<string | null>(null);
   const [color, setColor] = useState<string | null>(null);
-  // Por padrao toda colecao nova pode ser vista por todas as pessoas; desligado, ela nasce privada
-  const [everyoneCanView, setEveryoneCanView] = useState(true);
   // Coleção pai da colecao (nenhuma = coleção de topo)
   const [parentId, setParentId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +35,6 @@ export default function NewCollectionModal({ onClose }: { onClose: () => void })
         description: description || null,
         icon,
         color,
-        everyone_can_view: everyoneCanView,
         ...(parentId != null ? { parent_id: parentId } : {}),
       });
 
@@ -74,13 +71,8 @@ export default function NewCollectionModal({ onClose }: { onClose: () => void })
         />
         <CollectionIconPicker name={name} icon={icon} color={color} onChangeIcon={setIcon} onChangeColor={setColor} />
         <ParentFolderSelect workspaces={workspaces} value={parentId} onChange={setParentId} />
-        <label className="field-checkbox" style={{ display: "flex", gap: 8, alignItems: "center", margin: "12px 0 4px" }}>
-          <input type="checkbox" checked={everyoneCanView} onChange={(e) => setEveryoneCanView(e.target.checked)} />
-          Todas as pessoas podem ver esta coleção
-        </label>
-        <p className="chat-hint" style={{ marginTop: 0 }}>
-          Desmarque para criar uma coleção privada. Depois de criar, use <strong>Gerenciar usuários</strong> para dar acesso a
-          grupos ou pessoas.
+        <p className="chat-hint">
+          A coleção só organiza. Quem vê cada relatório se escolhe no próprio relatório.
         </p>
         {error && <p className="auth-error">{error}</p>}
         <div style={{ display: "flex", gap: 8 }}>

@@ -23,18 +23,6 @@ def test_usuario_sem_grupo_nenhum_nao_tem_acesso(db_session, make_user, make_wor
     assert get_effective_roles_map(db_session, user.id) == {}
 
 
-def test_grupo_padrao_da_acesso_minimo_garantido(db_session, make_user, make_workspace):
-    user = make_user("comum@teste.com")
-    workspace = make_workspace("Financeiro")
-
-    ensure_user_in_default_group(db_session, user.id)
-    default_group = get_or_create_default_group(db_session)
-    set_group_role(db_session, default_group.id, workspace.id, UserRole.viewer)
-    db_session.commit()
-
-    assert get_effective_role(db_session, user.id, workspace.id) == UserRole.viewer
-
-
 def test_admin_da_plataforma_tem_bypass_total_mesmo_sem_matriz(db_session, make_user, make_workspace):
     """Membro do grupo Administradores e admin em QUALQUER colecao, mesmo sem nenhuma
     permissao dada -- e o bypass documentado, nao um bug."""
@@ -48,56 +36,6 @@ def test_admin_da_plataforma_tem_bypass_total_mesmo_sem_matriz(db_session, make_
     assert get_effective_roles_map(db_session, admin.id) == {workspace.id: UserRole.admin}
 
 
-def test_maior_papel_entre_multiplos_grupos_prevalece(db_session, make_user, make_workspace):
-    """Usuario em dois grupos com niveis diferentes na mesma colecao deve ficar com o MAIOR
-    dos dois (editor > viewer), nao o primeiro encontrado nem o menor."""
-    from app.models.workspace import Group, GroupMember
-
-    user = make_user("dois-grupos@teste.com")
-    workspace = make_workspace("Comercial")
-
-    grupo_viewer = Group(name="So ve")
-    grupo_editor = Group(name="Edita")
-    db_session.add_all([grupo_viewer, grupo_editor])
-    db_session.commit()
-
-    db_session.add_all([
-        GroupMember(group_id=grupo_viewer.id, user_id=user.id),
-        GroupMember(group_id=grupo_editor.id, user_id=user.id),
-    ])
-    set_group_role(db_session, grupo_viewer.id, workspace.id, UserRole.viewer)
-    set_group_role(db_session, grupo_editor.id, workspace.id, UserRole.editor)
-    db_session.commit()
-
-    assert get_effective_role(db_session, user.id, workspace.id) == UserRole.editor
-
-
-def test_acesso_nao_vaza_entre_colecoes_diferentes(db_session, make_user, make_workspace):
-    """Acesso configurado numa colecao nao deve aparecer em outra -- e o teste mais direto
-    contra vazamento cross-tenant de dados de saude entre colecoes."""
-    from app.models.workspace import Group, GroupMember
-
-    user = make_user("restrito@teste.com")
-    workspace_permitido = make_workspace("Comercial")
-    workspace_vedado = make_workspace("Diretoria")
-
-    grupo = Group(name="Comercial Team")
-    db_session.add(grupo)
-    db_session.commit()
-
-    db_session.add_all([
-        GroupMember(group_id=grupo.id, user_id=user.id),
-    ])
-    set_group_role(db_session, grupo.id, workspace_permitido.id, UserRole.editor)
-    db_session.commit()
-
-    assert get_effective_role(db_session, user.id, workspace_permitido.id) == UserRole.editor
-    assert get_effective_role(db_session, user.id, workspace_vedado.id) is None
-
-    roles_map = get_effective_roles_map(db_session, user.id)
-    assert roles_map == {workspace_permitido.id: UserRole.editor}
-
-
 def test_grupo_admin_bootstrap_e_idempotente(db_session):
     """Chamar get_or_create_admin_group/get_or_create_default_group varias vezes nao deve
     duplicar os grupos globais (backfill/bootstrap preguicoso usado em varios routers)."""
@@ -108,3 +46,29 @@ def test_grupo_admin_bootstrap_e_idempotente(db_session):
 
     assert g1.id == g2.id
     assert d1.id == d2.id
+
+
+def test_permissao_gravada_na_colecao_nao_da_mais_nada(db_session, make_user, make_workspace):
+    user = make_user("comum@teste.com")
+    workspace = make_workspace("Financeiro")
+    ensure_user_in_default_group(db_session, user.id)
+    set_group_role(db_session, get_or_create_default_group(db_session).id, workspace.id, UserRole.admin)
+    db_session.commit()
+
+    assert get_effective_role(db_session, user.id, workspace.id) is None
+
+
+def test_quem_ve_um_relatorio_enxerga_so_a_colecao_dele(db_session, make_user, make_workspace):
+    from app.models.report import Report
+    from app.models.report_grant import ReportGrant
+
+    user = make_user("restrito@teste.com")
+    dele, outra = make_workspace("Comercial"), make_workspace("Diretoria")
+    report = Report(collection_id=dele.id, name="Vendas", pbi_workspace_id="w", pbi_report_id="r")
+    db_session.add(report)
+    db_session.commit()
+    db_session.add(ReportGrant(report_id=report.id, user_id=user.id, permission_key="relatorio.ver"))
+    db_session.commit()
+
+    assert get_effective_roles_map(db_session, user.id) == {dele.id: UserRole.viewer}
+    assert get_effective_role(db_session, user.id, outra.id) is None

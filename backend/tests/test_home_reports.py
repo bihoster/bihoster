@@ -1,4 +1,4 @@
-"""Relatorios da tela inicial: todos, recentes e recomendados. O acesso vem sempre das colecoes."""
+"""Relatorios da tela inicial: todos, recentes e recomendados. O acesso vem sempre do relatorio."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -6,7 +6,7 @@ from app.core.root_collection import ensure_root_collection
 from app.models.access_grant import AccessGrant
 from app.models.audit_log import AuditLog
 from app.models.report import Report
-from tests.access_helpers import tirar_acesso
+from tests.access_helpers import grupo_padrao_id
 
 
 def _register_and_login(client, email: str = "admin@example.com") -> tuple[dict, int]:
@@ -40,7 +40,13 @@ def _report(client, headers, workspace: dict, connection: dict, name: str) -> di
         headers=headers,
     )
     assert resp.status_code == 201, resp.text
+    _todos_veem(client, headers, resp.json()["id"])
     return resp.json()
+
+
+def _todos_veem(client, headers, report_id: int, permissoes=("relatorio.ver",)):
+    url = f"/access-panel/report/{report_id}/group/{grupo_padrao_id(client, headers)}"
+    assert client.put(url, json={"permissions": list(permissoes)}, headers=headers).status_code == 200
 
 
 def _utc_naive(minutes_ago: int) -> datetime:
@@ -61,8 +67,8 @@ def _view(db_session, user_id: int, report: dict, minutes_ago: int):
 
 
 def _tirar_acesso_do_grupo_padrao(client, admin, workspace: dict):
-    grupo_padrao = next(g for g in client.get("/groups/", headers=admin).json() if g["is_default"])
-    tirar_acesso(client, admin, workspace["id"], grupo_padrao["id"])
+    for report in client.get(f"/workspaces/{workspace['id']}/reports/", headers=admin).json():
+        _todos_veem(client, admin, report["id"], ())
 
 
 def test_lista_os_relatorios_das_colecoes_que_a_pessoa_ve_em_ordem_de_nome(client):
@@ -253,6 +259,7 @@ def _same_powerbi_report(client, headers, workspace: dict, connection: dict, nam
         headers=headers,
     )
     assert resp.status_code == 201, resp.text
+    _todos_veem(client, headers, resp.json()["id"])
     return resp.json()
 
 
@@ -519,9 +526,8 @@ def test_o_nivel_no_relatorio_vale_no_modelo_dele_e_sai_junto(client):
     url = f"/workspaces/{ws['id']}/reports/{report['id']}"
     assert client.put(url, json={"pbi_dataset_id": "outro"}, headers=ana).status_code == 403
     assert client.put(url, json={"name": "Vendas 2"}, headers=ana).status_code == 200
-    # Sem o acesso direto sobra so o que a colecao da (ver): o poder sobre o modelo sai junto
-    sem = card(None)
-    assert (sem["can_refresh"], sem["can_history"], sem["can_security"]) == (False, False, False)
+    # Sem o acesso direto o relatorio some, e o poder sobre o modelo sai junto
+    assert card(None) is None
 
 
 def test_avisa_por_email_so_quem_acabou_de_receber_o_acesso(client, monkeypatch):

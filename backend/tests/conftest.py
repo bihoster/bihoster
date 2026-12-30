@@ -122,3 +122,24 @@ def client(db_session):
         app.dependency_overrides.clear()
         limiter.reset()
         _limpa_caches_do_powerbi()
+
+
+def liberar_colecoes(db):
+    """A colecao so organiza. Para preparar um cenario em que um grupo ou pessoa "ve a colecao", grava a permissao
+    antiga e chama isto DEPOIS de criar os relatorios: ela vira acesso em cada um, como na atualizacao."""
+    from app.core.access_migration import COLLECTION_TO_REPORTS_STEP, migrate_collection_access_to_reports
+    from app.models.access_grant import AccessMigrationStep
+
+    db.query(AccessMigrationStep).filter(AccessMigrationStep.name == COLLECTION_TO_REPORTS_STEP).delete()
+    db.commit()
+    migrate_collection_access_to_reports(db)
+
+
+def dar_na_colecao(db, workspace_id, permissions, group_id=None, user_id=None):
+    """Acesso "a colecao" como ela dava antes: grava e converte para os relatorios que ja existem nela."""
+    from app.models.access_grant import AccessGrant
+
+    for key in permissions:
+        db.add(AccessGrant(group_id=group_id, user_id=user_id, workspace_id=workspace_id, permission_key=key))
+    db.commit()
+    liberar_colecoes(db)

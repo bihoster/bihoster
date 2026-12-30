@@ -175,10 +175,8 @@ def _folder_inherited(keys_by_folder: dict[int, set[str]], folders: list[int], p
 
 
 def _collection_keys_of_group(db: Session, group_id: int, collection_id: int, also_in: list[int] | None = None) -> set[str]:
-    keys_by_folder: dict[int, set[str]] = {}
-    for workspace_id, key in db.query(AccessGrant.workspace_id, AccessGrant.permission_key).filter(AccessGrant.group_id == group_id, AccessGrant.workspace_id.isnot(None)):
-        keys_by_folder.setdefault(workspace_id, set()).add(key)
-    return _folder_inherited(keys_by_folder, [collection_id, *(also_in or [])], load_parent_map(db))
+    """A colecao so organiza: nenhum grupo recebe acesso por ela."""
+    return set()
 
 
 def _diff_text(before: set[str], after: set[str]) -> str:
@@ -336,11 +334,6 @@ def matrix(
     for folder in list(relevant):
         relevant.update(ancestors(parents, folder))
     by_group_folder: dict[int, dict[int, set[str]]] = {}
-    if relevant and group_ids:
-        for group_id, folder_id, key in db.query(AccessGrant.group_id, AccessGrant.workspace_id, AccessGrant.permission_key).filter(
-            AccessGrant.workspace_id.in_(relevant), AccessGrant.group_id.in_(group_ids)
-        ):
-            by_group_folder.setdefault(group_id, {}).setdefault(folder_id, set()).add(key)
 
     rows = []
     for report, collection in page_rows:
@@ -411,9 +404,6 @@ def person(
         if REPORT_VIEW not in keys:
             continue
         origin = set(sources.get(report.id, set()))
-        for folder in folders:
-            if folder in access.by_workspace:
-                origin.add(f"Coleção {folder_names.get(folder, folder)}")
         rows.append(PersonRow(report=_ref(report, collection), permissions=sorted(keys), sources=sorted(origin)))
     total = len(rows)
     window = rows[(page - 1) * page_size : page * page_size]

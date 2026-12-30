@@ -2,7 +2,7 @@ import type { Workspace } from "../api/workspaces";
 import { useAccess } from "../context/AccessContext";
 
 /** "Dentro de": escolhe a coleção pai da coleção. Só lista as coleções em que a pessoa pode criar subcoleções, e "nenhuma"
- * (coleção de topo) só se ela pode criar coleções. `excludeIds` tira a própria coleção e as de dentro dela (não dá para
+ * (coleção de topo) só se ela pode organizar coleções. `excludeIds` tira a própria coleção e as de dentro dela (não dá para
  * fechar um ciclo). O servidor confere tudo de novo. */
 export default function ParentFolderSelect({
   workspaces,
@@ -18,7 +18,7 @@ export default function ParentFolderSelect({
   const access = useAccess();
   const excluded = new Set(excludeIds);
   const options = workspaces.filter((w) => !excluded.has(w.id) && (access.canIn("colecao.criar-subpasta", w.id) || w.id === value));
-  const canTop = access.can("colecao.criar") || value === null;
+  const canTop = access.can("colecao.organizar") || value === null;
 
   // Sem nenhuma coleção onde criar e sem poder criar no topo, o campo so atrapalharia
   if (options.length === 0 && !canTop) return null;

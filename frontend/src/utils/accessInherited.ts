@@ -20,7 +20,7 @@ export function inheritedFromReport(rows: ReportRow[]): Inherited {
 
 export interface AccessSummary {
   isAdmin: boolean;
-  /** Quantas permissões a pessoa tem, somando o sistema todo e cada coleção */
+  /** Quantas permissões a pessoa tem, no sistema todo */
   count: number;
   /** Tem alguma permissão dada direto a ela, fora dos grupos */
   hasDirect: boolean;
@@ -36,7 +36,7 @@ export function summarizeAccess(rows: ReportRow[]): Map<number, AccessSummary> {
   const result = new Map<number, AccessSummary>();
   for (const [userId, userRows] of byUser) {
     if (userRows.some((row) => row.is_admin)) {
-      result.set(userId, { isAdmin: true, count: 0, hasDirect: false, title: "Todas as permissões, em todas as coleções" });
+      result.set(userId, { isAdmin: true, count: 0, hasDirect: false, title: "Todas as permissões, em todos os relatórios" });
       continue;
     }
     const withPermissions = userRows.filter((row) => row.permissions.length > 0);

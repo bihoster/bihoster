@@ -4,8 +4,6 @@ import * as usersApi from "../../api/users";
 import * as groupsApi from "../../api/groups";
 import * as accessApi from "../../api/access";
 import { getEmailStatus } from "../../api/emailSettings";
-import { listAllWorkspaces } from "../../api/workspaces";
-import type { Workspace } from "../../api/workspaces";
 import type { UserDirectoryEntry, PendingInvite } from "../../api/users";
 import type { Group } from "../../api/groups";
 import { SkeletonList } from "../../components/Skeleton";
@@ -205,15 +203,14 @@ function InviteGroupsCell({
 /** Uma linha da tabela: um convite pendente (agrupado por e-mail) ou uma pessoa com conta */
 type Row = { kind: "invite"; email: string; invites: PendingInvite[] } | { kind: "user"; user: UserDirectoryEntry };
 
-/** Filtros por permissão, além da busca por texto: quem está em tal grupo, quem pode algo numa coleção etc. */
+/** Filtros por permissão, além da busca por texto: quem está em tal grupo, quem pode algo no sistema etc. */
 interface AccessFilterState {
   groupId: string;
-  scope: string;
   permission: string;
   onlyDirect: boolean;
 }
 
-const NO_ACCESS_FILTERS: AccessFilterState = { groupId: "", scope: "", permission: "", onlyDirect: false };
+const NO_ACCESS_FILTERS: AccessFilterState = { groupId: "", permission: "", onlyDirect: false };
 
 /** O resumo de permissões de uma pessoa: o total, ou "Todas" para quem é administrador. Só informa; editar é pelo menu. */
 function MemberPermissionsBox({ summary }: { summary: AccessSummary | undefined }) {
@@ -268,12 +265,11 @@ export default function UsersPanel() {
   const [confirmingRemoveUser, setConfirmingRemoveUser] = useState<UserDirectoryEntry | null>(null);
   const [editingAccessUser, setEditingAccessUser] = useState<UserDirectoryEntry | null>(null);
   const [confirmingCancelInvite, setConfirmingCancelInvite] = useState<PendingInvite[] | null>(null);
-  // Permissões: resumo de cada pessoa, lista de coleções e catálogo (para os filtros e para a janela de adicionar)
+  // Permissões: resumo de cada pessoa e catálogo (para os filtros e para a janela de adicionar)
   const [accessSummary, setAccessSummary] = useState<Map<number, AccessSummary>>(new Map());
   // As permissões de cada grupo (visão por grupo) e o que a tabela mostra: as pessoas ou os grupos
   const [groupGrants, setGroupGrants] = useState<accessApi.GroupGrants[]>([]);
   const [catalog, setCatalog] = useState<accessApi.AccessCatalog | null>(null);
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [accessFilters, setAccessFilters] = useState<AccessFilterState>(NO_ACCESS_FILTERS);
   // Quem passa nos filtros de permissão (o servidor calcula); `key` diz a que filtros a resposta pertence
   const [matched, setMatched] = useState<{ key: string; userIds: Set<number> } | null>(null);
@@ -313,11 +309,9 @@ export default function UsersPanel() {
     getEmailStatus()
       .then((status) => setEmailConfigured(status.configured))
       .catch(() => setEmailConfigured(false));
-    Promise.all([accessApi.getAccessCatalog(), listAllWorkspaces()])
-      .then(([loadedCatalog, loadedWorkspaces]) => {
-        setCatalog(loadedCatalog);
-        setWorkspaces(loadedWorkspaces);
-      })
+    accessApi
+      .getAccessCatalog()
+      .then(setCatalog)
       .catch(() => {
         // Sem o catálogo os filtros de permissão e a escolha ao adicionar ficam escondidos; o resto funciona
       });
@@ -332,7 +326,6 @@ export default function UsersPanel() {
     accessApi
       .getAccessReport({
         group_id: accessFilters.groupId ? Number(accessFilters.groupId) : undefined,
-        scope: accessFilters.scope || undefined,
         permission: accessFilters.permission || undefined,
         only_direct: accessFilters.onlyDirect,
       })
@@ -541,7 +534,7 @@ export default function UsersPanel() {
   const accessMatch = hasAccessFilter && matched?.key === accessFilterKey ? matched.userIds : null;
   const accessFilterLoading = hasAccessFilter && accessMatch === null;
   // Convite pendente não tem permissões ainda: some nos filtros de permissão e fica só no filtro de grupo (os do grupo)
-  const onlyGroupFilter = hasAccessFilter && !accessFilters.scope && !accessFilters.permission && !accessFilters.onlyDirect;
+  const onlyGroupFilter = hasAccessFilter && !accessFilters.permission && !accessFilters.onlyDirect;
   const filteredUsers = users.filter((user) => {
     if (hasAccessFilter && !accessMatch?.has(user.id)) return false;
     if (!filter) return true;
@@ -691,30 +684,15 @@ export default function UsersPanel() {
           <>
             <select
               className="input"
-              aria-label="Filtrar por coleção"
-              value={accessFilters.scope}
-              onChange={(e) => setAccessFilters((current) => ({ ...current, scope: e.target.value }))}
-            >
-              <option value="">Todas as coleções e o sistema todo</option>
-              <option value="global">Só o sistema todo</option>
-              {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
-                  {workspace.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="input"
               aria-label="Filtrar por permissão"
               value={accessFilters.permission}
               onChange={(e) => setAccessFilters((current) => ({ ...current, permission: e.target.value }))}
             >
               <option value="">Todas as permissões</option>
-              {[...new Set(catalog.permissions.map((p) => p.section))].map((section) => (
+              {[...new Set(catalog.permissions.filter((p) => p.scope === "global").map((p) => p.section))].map((section) => (
                 <optgroup key={section} label={section}>
                   {catalog.permissions
-                    .filter((p) => p.section === section)
+                    .filter((p) => p.scope === "global" && p.section === section)
                     .map((permission) => (
                       <option key={permission.key} value={permission.key}>
                         {permission.label}
@@ -1007,11 +985,10 @@ export default function UsersPanel() {
                   <AccessForm
                     idPrefix="new-member"
                     catalog={catalog}
-                    workspaces={workspaces}
                     draft={newMemberDraft}
                     onChange={setNewMemberDraft}
                     disabled={addingSaving}
-                    allowed={access.holds}
+                    allowed={access.can}
                   />
                 </div>
               </div>
@@ -1087,7 +1064,7 @@ export default function UsersPanel() {
                 : undefined
             }
             readOnly={!canGivePermissions}
-            allowed={access.holds}
+            allowed={access.can}
           />
 
           {accessSummary.get(editingAccessUser.id)?.isAdmin ? (

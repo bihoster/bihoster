@@ -190,16 +190,13 @@ class TestSoSeDaESeTiraOQueSeTem:
         manter = {"blocks": [{"workspace_id": None, "permissions": ["ia.consumo", "ia.usar"]}]}
         assert _chamar(client, cenario, "put", destino, corpo=manter).status_code == 200
 
-    def test_vale_por_colecao_tambem(self, client, cenario):
+    def test_nenhuma_colecao_recebe_permissao(self, client, cenario):
         a = client.post("/workspaces/", json={"name": "A"}, headers=cenario["admin"]).json()["id"]
-        b = client.post("/workspaces/", json={"name": "B"}, headers=cenario["admin"]).json()["id"]
-        _dar(client, cenario, globais=["permissoes.editar"], por_colecao={a: ["relatorio.publicar"]})
-        destino = f"/access/users/{cenario['alvo_id']}"
+        corpo = {"blocks": [{"workspace_id": a, "permissions": ["relatorio.publicar"]}]}
 
-        em_a = {"blocks": [{"workspace_id": a, "permissions": ["relatorio.publicar"]}]}
-        em_b = {"blocks": [{"workspace_id": b, "permissions": ["relatorio.publicar"]}]}
-        assert _chamar(client, cenario, "put", destino, corpo=em_a).status_code == 200
-        assert _chamar(client, cenario, "put", destino, corpo=em_b).status_code == 403
+        resposta = client.put(f"/access/users/{cenario['alvo_id']}", json=corpo, headers=cenario["admin"])
+
+        assert resposta.status_code == 400
 
     def test_a_pessoa_nao_se_da_mais_do_que_tem(self, client, cenario):
         _dar(client, cenario, globais=["permissoes.editar"])

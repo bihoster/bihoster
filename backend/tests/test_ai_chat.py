@@ -11,6 +11,7 @@ from app.core.ai_providers import AIError, AIResult
 from app.core.chat_dataset import ChatQueryResult, DatasetSchema, SchemaColumn, SchemaTable
 from app.core.powerbi import PowerBIError
 from app.core.workspace_deps import ensure_default_group_access
+from tests.conftest import liberar_colecoes
 from app.models.audit_log import AuditLog
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
@@ -122,6 +123,7 @@ class TestPermissao:
 
     def test_quem_tem_ia_usar_e_acesso_a_colecao_conversa(self, client, admin, pessoa, relatorio, provedor, ia, db_session):
         ensure_default_group_access(db_session, relatorio.collection_id)
+        liberar_colecoes(db_session)
         _liberar_usar(client, admin)
 
         resp = _chat(client, pessoa)

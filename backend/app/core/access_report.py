@@ -142,8 +142,6 @@ def build_report(
             kind = scope_of(grant.permission_key)
             if kind == GLOBAL and grant.workspace_id is None:
                 pass
-            elif kind == WORKSPACE and grant.workspace_id is not None:
-                pass
             else:
                 return  # linha com escopo trocado: o motor também ignora
             by_scope.setdefault(grant.workspace_id, {}).setdefault(grant.permission_key, Source()).merge(source)

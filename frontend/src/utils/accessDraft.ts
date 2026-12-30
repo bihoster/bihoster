@@ -12,7 +12,8 @@ export function scopeKey(workspaceId: number | null): string {
 export function draftFromBlocks(blocks: GrantBlock[]): Draft {
   const draft: Draft = {};
   for (const block of blocks) {
-    if (block.permissions.length > 0) draft[scopeKey(block.workspace_id)] = new Set(block.permissions);
+    // Bloco de colecao que sobrou de antes nao vale mais, e o servidor recusa se for mandado de volta
+    if (block.workspace_id === null && block.permissions.length > 0) draft[scopeKey(block.workspace_id)] = new Set(block.permissions);
   }
   return draft;
 }
@@ -95,13 +96,4 @@ export function setFeature(
     dependentsOf(keys, next, permissions).forEach((k) => next.delete(k));
   }
   return { ...draft, [scope]: next };
-}
-
-export function setScope(draft: Draft, scope: string, keys: string[]): Draft {
-  return { ...draft, [scope]: new Set(keys) };
-}
-
-export function removeScope(draft: Draft, scope: string): Draft {
-  const { [scope]: _removed, ...rest } = draft;
-  return rest;
 }

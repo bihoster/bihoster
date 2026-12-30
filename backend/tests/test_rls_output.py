@@ -6,6 +6,8 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from tests.conftest import dar_na_colecao
 from fastapi import HTTPException
 
 from app.core import powerbi as powerbi_core
@@ -39,12 +41,7 @@ def _pbi_com_rls():
 
 def _liberar_exportar(client, cena, db_session):
     padrao = db_session.query(Group).filter(Group.is_default.is_(True)).one()
-    resposta = client.put(
-        f"/access/groups/{padrao.id}",
-        json={"blocks": [{"workspace_id": cena["workspace"]["id"], "permissions": ["colecao.ver", "relatorio.exportar"]}]},
-        headers=cena["admin"],
-    )
-    assert resposta.status_code == 200, resposta.text
+    dar_na_colecao(db_session, cena["workspace"]["id"], ["colecao.ver", "relatorio.exportar"], group_id=padrao.id)
 
 
 def _sincrono(monkeypatch):

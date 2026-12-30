@@ -7,6 +7,8 @@ from app.core.access_engine import effective_access
 from app.core.access_migration import migrate_legacy_access
 from app.models.access_grant import AccessGrant, AccessMigrationMark
 from app.models.group_permission import GroupPermission
+from app.models.report import Report
+from app.models.report_grant import ReportGrant
 from app.models.user import UserRole
 from app.models.workspace import Group, GroupMember, GroupWorkspaceAccess
 
@@ -17,6 +19,23 @@ def _headers(client, email: str) -> dict:
     client.post("/auth/register", json={"name": email.split("@")[0], "email": email, "password": PASSWORD})
     token = client.post("/auth/login", json={"email": email, "password": PASSWORD}).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+def _relatorio(db, ws_id: int, nome: str = "Painel") -> Report:
+    report = Report(collection_id=ws_id, name=nome, pbi_workspace_id="ws", pbi_report_id=nome)
+    db.add(report)
+    db.commit()
+    return report
+
+
+def _pessoa_id(client, admin, email: str) -> int:
+    return next(u["id"] for u in client.get("/users/", headers=admin).json() if u["email"] == email)
+
+
+def _dar_no_relatorio(client, admin, report_id: int, alvo: str, alvo_id: int, permissoes: list[str]):
+    resp = client.put(f"/access-panel/report/{report_id}/{alvo}/{alvo_id}", json={"permissions": permissoes}, headers=admin)
+    assert resp.status_code == 200, resp.text
+    return resp
 
 
 class TestCatalogo:
@@ -88,48 +107,79 @@ class TestCatalogo:
 
 
 class TestMotor:
-    def _grupo_com(self, db, user, ws_id, keys, name="G"):
+    def _grupo_com(self, db, user, report_id, keys, name="G"):
         group = Group(name=name)
         db.add(group)
         db.commit()
         db.add(GroupMember(group_id=group.id, user_id=user.id))
         for key in keys:
-            db.add(AccessGrant(group_id=group.id, workspace_id=ws_id, permission_key=key))
+            db.add(ReportGrant(group_id=group.id, report_id=report_id, permission_key=key))
         db.commit()
         return group
 
     def test_pessoa_sem_nada_nao_tem_nada(self, db_session, make_user):
         pessoa = make_user("a@x.com")
         acesso = effective_access(db_session, pessoa.id)
-        assert not acesso.is_admin and not acesso.global_keys and not acesso.by_workspace
+        assert not acesso.is_admin and not acesso.global_keys and not acesso.by_workspace and not acesso.by_report
 
     def test_soma_de_dois_grupos(self, db_session, make_user, make_workspace):
         pessoa, ws = make_user("a@x.com"), make_workspace("Vendas")
-        self._grupo_com(db_session, pessoa, ws.id, ["relatorio.publicar"], "G1")
-        self._grupo_com(db_session, pessoa, ws.id, ["relatorio.excluir"], "G2")
+        painel = _relatorio(db_session, ws.id)
+        self._grupo_com(db_session, pessoa, painel.id, ["relatorio.editar"], "G1")
+        self._grupo_com(db_session, pessoa, painel.id, ["relatorio.excluir"], "G2")
         acesso = effective_access(db_session, pessoa.id)
-        assert acesso.has_in_workspace("relatorio.publicar", ws.id)
-        assert acesso.has_in_workspace("relatorio.excluir", ws.id)
-        assert acesso.has_in_workspace("colecao.ver", ws.id)
+        assert acesso.has_in_report("relatorio.editar", painel.id)
+        assert acesso.has_in_report("relatorio.excluir", painel.id)
+        assert acesso.can_view_report(painel.id)
+        # Quem ve o relatorio enxerga a colecao dele, e nada mais nela
+        assert acesso.by_workspace == {ws.id: {"colecao.ver"}}
 
-    def test_permissao_de_uma_colecao_nao_vale_em_outra(self, db_session, make_user, make_workspace):
+    def test_permissao_de_um_relatorio_nao_vale_em_outro(self, db_session, make_user, make_workspace):
         pessoa = make_user("a@x.com")
         vendas, financeiro = make_workspace("Vendas"), make_workspace("Financeiro")
-        self._grupo_com(db_session, pessoa, vendas.id, ["relatorio.excluir"])
+        meu = _relatorio(db_session, vendas.id, "Meu")
+        vizinho = _relatorio(db_session, vendas.id, "Vizinho")
+        outro = _relatorio(db_session, financeiro.id, "Outro")
+        self._grupo_com(db_session, pessoa, meu.id, ["relatorio.excluir"])
         acesso = effective_access(db_session, pessoa.id)
-        assert acesso.has_in_workspace("relatorio.excluir", vendas.id)
-        assert not acesso.has_in_workspace("relatorio.excluir", financeiro.id)
+        assert acesso.has_in_report("relatorio.excluir", meu.id)
+        assert not acesso.can_view_report(vizinho.id)
+        assert not acesso.can_view_report(outro.id)
+        assert not acesso.has_in_workspace("relatorio.excluir", vendas.id)
+        assert not acesso.has_in_workspace("colecao.ver", financeiro.id)
 
     def test_permissao_avulsa_soma_com_a_do_grupo(self, db_session, make_user, make_workspace):
         pessoa, ws = make_user("a@x.com"), make_workspace("Vendas")
-        self._grupo_com(db_session, pessoa, ws.id, ["relatorio.publicar"])
-        db_session.add(AccessGrant(user_id=pessoa.id, workspace_id=ws.id, permission_key="relatorio.excluir"))
+        painel = _relatorio(db_session, ws.id)
+        self._grupo_com(db_session, pessoa, painel.id, ["relatorio.editar"])
+        db_session.add(ReportGrant(user_id=pessoa.id, report_id=painel.id, permission_key="relatorio.excluir"))
         db_session.add(AccessGrant(user_id=pessoa.id, workspace_id=None, permission_key="ia.usar"))
         db_session.commit()
         acesso = effective_access(db_session, pessoa.id)
-        assert acesso.has_in_workspace("relatorio.publicar", ws.id)
-        assert acesso.has_in_workspace("relatorio.excluir", ws.id)
+        assert acesso.has_in_report("relatorio.editar", painel.id)
+        assert acesso.has_in_report("relatorio.excluir", painel.id)
         assert acesso.has_global("ia.usar")
+
+    def test_permissao_gravada_na_colecao_nao_da_nada(self, db_session, make_user, make_workspace):
+        pessoa, ws = make_user("a@x.com"), make_workspace("Vendas")
+        painel = _relatorio(db_session, ws.id)
+        for key in WORKSPACE_KEYS:
+            db_session.add(AccessGrant(user_id=pessoa.id, workspace_id=ws.id, permission_key=key))
+        db_session.commit()
+        acesso = effective_access(db_session, pessoa.id)
+        assert not acesso.by_workspace and not acesso.by_report
+        assert not acesso.can_view_report(painel.id)
+
+    def test_organizar_vale_em_toda_colecao_sem_dar_o_conteudo(self, db_session, make_user, make_workspace):
+        pessoa, ws = make_user("a@x.com"), make_workspace("Vendas")
+        painel = _relatorio(db_session, ws.id)
+        db_session.add(AccessGrant(user_id=pessoa.id, workspace_id=None, permission_key="colecao.organizar"))
+        db_session.commit()
+        acesso = effective_access(db_session, pessoa.id)
+        assert acesso.has_in_workspace("colecao.excluir", ws.id)
+        assert acesso.has_in_workspace("relatorio.publicar", ws.id)
+        assert not acesso.can_view_report(painel.id)
+        assert not acesso.has_in_report("relatorio.excluir", painel.id)
 
     def test_linha_com_escopo_trocado_e_ignorada(self, db_session, make_user, make_workspace):
         pessoa, ws = make_user("a@x.com"), make_workspace("Vendas")
@@ -254,17 +304,17 @@ class TestApi:
         assert por_chave["ia.usar"]["feature"] is None
         assert por_chave["colecao.ver"]["requires"] == []
 
-    def test_cada_item_do_grupo_grava_sozinho_e_traz_so_o_que_exige(self, client, admin, colecao):
+    def test_cada_item_do_grupo_grava_sozinho_e_traz_so_o_que_exige(self, client, admin):
         grupo = _grupo(client, admin)
         resp = client.put(
             f"/access/groups/{grupo}",
-            json={"blocks": [{"workspace_id": None, "permissions": ["ia.chaves"]}, {"workspace_id": colecao, "permissions": ["assinatura.criar"]}]},
+            json={"blocks": [{"workspace_id": None, "permissions": ["ia.chaves", "analiticos.criar"]}]},
             headers=admin,
         )
         assert resp.status_code == 200
         blocos = {b["workspace_id"]: b["permissions"] for b in resp.json()["blocks"]}
-        assert blocos[None] == ["ia.chaves"]  # os outros quatro itens da IA continuam desligados
-        assert blocos[colecao] == ["colecao.ver", "assinatura.ver", "assinatura.criar"]
+        # Os outros quatro itens da IA continuam desligados
+        assert sorted(blocos[None]) == ["analiticos.criar", "analiticos.ver", "ia.chaves"]
 
     def test_permissao_antiga_agrupada_e_recusada(self, client, admin):
         grupo = _grupo(client, admin)
@@ -276,20 +326,26 @@ class TestApi:
         assert client.get("/access/me").status_code == 401
         assert client.get("/access/groups/1").status_code == 401
 
-    def test_grava_e_le_permissoes_do_grupo_por_escopo(self, client, admin, colecao):
+    def test_grava_e_le_permissoes_gerais_do_grupo(self, client, admin):
         grupo = _grupo(client, admin)
-        corpo = {
-            "blocks": [
-                {"workspace_id": None, "permissions": ["ia.usar"]},
-                {"workspace_id": colecao, "permissions": ["relatorio.excluir"]},
-            ]
-        }
+        corpo = {"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}]}
         resp = client.put(f"/access/groups/{grupo}", json=corpo, headers=admin)
         assert resp.status_code == 200
         blocos = {b["workspace_id"]: b["permissions"] for b in resp.json()["blocks"]}
-        assert blocos[None] == ["ia.usar"]
-        assert blocos[colecao] == ["colecao.ver", "relatorio.excluir"]  # ver vem junto
+        assert blocos == {None: ["ia.usar"]}
         assert client.get(f"/access/groups/{grupo}", headers=admin).json() == resp.json()
+
+    def test_bloco_de_colecao_e_recusado_e_nada_muda(self, client, admin, pessoa, colecao):
+        grupo = _grupo(client, admin)
+        antes = client.put(f"/access/groups/{grupo}", json={"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}]}, headers=admin).json()
+        bloco = {"workspace_id": colecao, "permissions": ["relatorio.excluir"]}
+        assert client.put(f"/access/groups/{grupo}", json={"blocks": [bloco]}, headers=admin).status_code == 400
+        assert client.get(f"/access/groups/{grupo}", headers=admin).json() == antes
+        pessoa_id = _pessoa_id(client, admin, "pessoa@example.com")
+        assert client.put(f"/access/users/{pessoa_id}", json={"blocks": [bloco]}, headers=admin).status_code == 400
+        por_email = {"email": "pessoa@example.com", "blocks": [bloco]}
+        assert client.post("/access/by-email", json=por_email, headers=admin).status_code == 400
+        assert client.get(f"/access/users/{pessoa_id}", headers=admin).json()["blocks"] == []
 
     def test_gravar_de_novo_substitui_tudo(self, client, admin, colecao):
         grupo = _grupo(client, admin)
@@ -318,11 +374,6 @@ class TestApi:
         repetido = {"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}, {"workspace_id": None, "permissions": ["ia.gerenciar"]}]}
         assert client.put(f"/access/groups/{grupo}", json=repetido, headers=admin).status_code == 422
 
-    def test_colecao_inexistente_da_404(self, client, admin):
-        grupo = _grupo(client, admin)
-        resp = client.put(f"/access/groups/{grupo}", json={"blocks": [{"workspace_id": 999, "permissions": ["relatorio.editar"]}]}, headers=admin)
-        assert resp.status_code == 404
-
     def test_grupo_administradores_nao_e_editavel(self, client, admin):
         grupos = client.get("/groups/", headers=admin).json()
         admin_id = next(g["id"] for g in grupos if g["is_admin_group"])
@@ -334,22 +385,26 @@ class TestApi:
         assert client.put(f"/access/groups/{grupo}", json={"blocks": []}, headers=pessoa).status_code == 403
         assert client.get(f"/access/groups/{grupo}", headers=pessoa).status_code == 403
 
-    def test_permissao_avulsa_aparece_em_access_me(self, client, admin, pessoa, colecao):
-        usuarios = client.get("/users/", headers=admin).json()
-        pessoa_id = next(u["id"] for u in usuarios if u["email"] == "pessoa@example.com")
-        corpo = {"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.publicar"]}, {"workspace_id": None, "permissions": ["ia.usar"]}]}
+    def test_permissao_avulsa_aparece_em_access_me(self, client, admin, pessoa, colecao, db_session):
+        pessoa_id = _pessoa_id(client, admin, "pessoa@example.com")
+        painel = _relatorio(db_session, colecao)
+        corpo = {"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}]}
         assert client.put(f"/access/users/{pessoa_id}", json=corpo, headers=admin).status_code == 200
+        _dar_no_relatorio(client, admin, painel.id, "user", pessoa_id, ["relatorio.excluir"])
         meu = client.get("/access/me", headers=pessoa).json()
         assert meu["is_admin"] is False
         assert meu["global_permissions"] == ["ia.usar"]
-        assert meu["workspace_permissions"][str(colecao)] == ["colecao.ver", "relatorio.publicar"]
+        assert meu["report_permissions"] == {str(painel.id): ["relatorio.excluir", "relatorio.ver"]}
+        assert meu["workspace_permissions"] == {str(colecao): ["colecao.ver"]}
 
-    def test_permissao_do_grupo_chega_na_pessoa(self, client, admin, pessoa, colecao):
+    def test_permissao_do_grupo_chega_na_pessoa(self, client, admin, pessoa, colecao, db_session):
         grupo = _grupo(client, admin)
+        painel = _relatorio(db_session, colecao)
         client.post(f"/groups/{grupo}/members", json={"email": "pessoa@example.com"}, headers=admin)
-        client.put(f"/access/groups/{grupo}", json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.editar"]}]}, headers=admin)
+        assert client.get("/access/me", headers=pessoa).json()["report_permissions"] == {}
+        _dar_no_relatorio(client, admin, painel.id, "group", grupo, ["relatorio.editar"])
         meu = client.get("/access/me", headers=pessoa).json()
-        assert "relatorio.editar" in meu["workspace_permissions"][str(colecao)]
+        assert "relatorio.editar" in meu["report_permissions"][str(painel.id)]
 
     def test_admin_ve_tudo_em_access_me(self, client, admin, colecao):
         meu = client.get("/access/me", headers=admin).json()
@@ -371,19 +426,31 @@ class TestApi:
 class TestLimpezaAoExcluir:
     def test_excluir_grupo_colecao_e_pessoa_apaga_as_permissoes_deles(self, client, admin, pessoa, colecao, db_session):
         grupo = _grupo(client, admin)
-        client.put(f"/access/groups/{grupo}", json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.editar"]}]}, headers=admin)
-        usuarios = client.get("/users/", headers=admin).json()
-        pessoa_id = next(u["id"] for u in usuarios if u["email"] == "pessoa@example.com")
-        client.put(f"/access/users/{pessoa_id}", json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.publicar"]}]}, headers=admin)
-        # Fora o acesso de leitura do grupo padrao, que toda coleção nova ganha
-        do_teste = AccessGrant.group_id.is_(None) | (AccessGrant.group_id == grupo)
-        assert db_session.query(AccessGrant).filter(do_teste).count() == 4
+        pessoa_id = _pessoa_id(client, admin, "pessoa@example.com")
+        painel_id = _relatorio(db_session, colecao).id
+        _dar_no_relatorio(client, admin, painel_id, "group", grupo, ["relatorio.editar"])
+        _dar_no_relatorio(client, admin, painel_id, "user", pessoa_id, ["relatorio.excluir"])
+        # Linhas antigas de colecao (ficam gravadas depois da atualizacao): tambem precisam sumir
+        db_session.add(AccessGrant(group_id=grupo, workspace_id=colecao, permission_key="relatorio.editar"))
+        db_session.add(AccessGrant(user_id=pessoa_id, workspace_id=colecao, permission_key="relatorio.publicar"))
+        db_session.commit()
+
+        def do_relatorio(coluna, valor):
+            return db_session.query(ReportGrant).filter(coluna == valor).count()
+
+        assert do_relatorio(ReportGrant.group_id, grupo) > 0 and do_relatorio(ReportGrant.user_id, pessoa_id) > 0
 
         client.delete(f"/groups/{grupo}", headers=admin)
         assert db_session.query(AccessGrant).filter(AccessGrant.group_id == grupo).count() == 0
+        assert do_relatorio(ReportGrant.group_id, grupo) == 0
 
-        client.delete(f"/workspaces/{colecao}", headers=admin)
+        assert client.delete(f"/workspaces/{colecao}", headers=admin).status_code in (200, 204)
         assert db_session.query(AccessGrant).count() == 0
+        # O relatorio nao e apagado junto com a colecao, entao o acesso dado nele continua
+        assert do_relatorio(ReportGrant.user_id, pessoa_id) > 0
+
+        client.delete(f"/users/{pessoa_id}", headers=admin)
+        assert do_relatorio(ReportGrant.user_id, pessoa_id) == 0
 
     def test_excluir_pessoa_apaga_as_permissoes_avulsas(self, client, admin, pessoa, db_session):
         usuarios = client.get("/users/", headers=admin).json()
@@ -396,21 +463,19 @@ class TestLimpezaAoExcluir:
 
 class TestRelatorio:
     @pytest.fixture
-    def cenario(self, client, admin, colecao):
-        """Maria no grupo Comercial (publicar em Vendas) e com 'excluir' avulso em Vendas; Joao sem nada."""
+    def cenario(self, client, admin, colecao, db_session):
+        """Maria no grupo Comercial (chat de IA) e com "ver os analiticos" avulso; Joao sem nada."""
         financeiro = client.post("/workspaces/", json={"name": "Financeiro"}, headers=admin).json()["id"]
         _headers(client, "maria@example.com")
         _headers(client, "joao@example.com")
         grupo = _grupo(client, admin, "Comercial")
         client.post(f"/groups/{grupo}/members", json={"email": "maria@example.com"}, headers=admin)
-        client.put(
-            f"/access/groups/{grupo}",
-            json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.publicar"]}, {"workspace_id": None, "permissions": ["ia.usar"]}]},
-            headers=admin,
-        )
-        usuarios = client.get("/users/", headers=admin).json()
-        maria = next(u["id"] for u in usuarios if u["email"] == "maria@example.com")
-        client.put(f"/access/users/{maria}", json={"blocks": [{"workspace_id": colecao, "permissions": ["relatorio.excluir"]}]}, headers=admin)
+        client.put(f"/access/groups/{grupo}", json={"blocks": [{"workspace_id": None, "permissions": ["ia.usar"]}]}, headers=admin)
+        maria = _pessoa_id(client, admin, "maria@example.com")
+        client.put(f"/access/users/{maria}", json={"blocks": [{"workspace_id": None, "permissions": ["analiticos.ver"]}]}, headers=admin)
+        # Sobra do modelo antigo gravada na colecao: nao pode aparecer no relatorio
+        db_session.add(AccessGrant(user_id=maria, workspace_id=colecao, permission_key="relatorio.excluir"))
+        db_session.commit()
         return {"grupo": grupo, "vendas": colecao, "financeiro": financeiro, "maria": maria}
 
     def _rows(self, client, admin, **params):
@@ -425,47 +490,46 @@ class TestRelatorio:
 
     def test_mostra_a_origem_de_cada_permissao(self, client, admin, cenario):
         rows = self._rows(client, admin, search="maria")
-        vendas = next(r for r in rows if r["workspace_id"] == cenario["vendas"])
-        por_chave = {p["key"]: p for p in vendas["permissions"]}
-        assert por_chave["relatorio.publicar"]["groups"] == ["Comercial"] and por_chave["relatorio.publicar"]["direct"] is False
-        assert por_chave["relatorio.excluir"]["groups"] == [] and por_chave["relatorio.excluir"]["direct"] is True
-        assert "colecao.ver" in por_chave  # implícita
-        globais = next(r for r in rows if r["workspace_id"] is None)
-        assert [p["key"] for p in globais["permissions"]] == ["ia.usar"]
-        assert "Comercial" in [g["name"] for g in vendas["groups"]]
-        assert {g["name"]: g["is_default"] for g in vendas["groups"]}["Comercial"] is False
-        assert any(g["is_default"] for g in vendas["groups"])  # todo mundo está no grupo padrão
+        assert [r["workspace_id"] for r in rows] == [None]
+        por_chave = {p["key"]: p for p in rows[0]["permissions"]}
+        assert set(por_chave) == {"ia.usar", "analiticos.ver"}
+        assert por_chave["ia.usar"]["groups"] == ["Comercial"] and por_chave["ia.usar"]["direct"] is False
+        assert por_chave["analiticos.ver"]["groups"] == [] and por_chave["analiticos.ver"]["direct"] is True
+        grupos = {g["name"]: g["is_default"] for g in rows[0]["groups"]}
+        assert grupos["Comercial"] is False
+        assert any(grupos.values())  # todo mundo está no grupo padrão
 
-    def test_pessoa_sem_nada_so_ve_as_colecoes_pelo_grupo_padrao(self, client, admin, cenario):
-        # Toda coleção nova dá leitura ao grupo "Todos os usuários": é só o que o Joao tem, e vem do grupo
+    def test_pessoa_sem_nada_aparece_sem_nenhuma_permissao(self, client, admin, cenario):
+        # Colecao nova nao libera nada para ninguem, nem pelo grupo "Todos os usuarios"
         rows = self._rows(client, admin, search="joao")
-        assert rows and all([p["key"] for p in r["permissions"]] == ["colecao.ver"] for r in rows)
-        assert all(p["direct"] is False for r in rows for p in r["permissions"])
+        assert [(r["workspace_id"], r["permissions"]) for r in rows] == [(None, [])]
+        meu = client.get("/access/me", headers=_headers(client, "joao@example.com")).json()
+        assert meu["workspace_permissions"] == {} and meu["report_permissions"] == {}
 
     def test_administrador_aparece_em_uma_linha(self, client, admin, cenario):
         rows = self._rows(client, admin, search="admin@")
         assert len(rows) == 1 and rows[0]["is_admin"] is True
 
     def test_filtro_por_permissao_mostra_quem_pode(self, client, admin, cenario):
-        rows = self._rows(client, admin, permission="relatorio.excluir")
+        rows = self._rows(client, admin, permission="analiticos.ver")
         emails = {r["email"] for r in rows}
         assert emails == {"maria@example.com", "admin@example.com"}  # admin tem tudo
+        antiga = self._rows(client, admin, permission="relatorio.excluir")
+        assert {r["email"] for r in antiga} == {"admin@example.com"}
 
     def test_filtro_por_colecao_e_global(self, client, admin, cenario):
-        so_vendas = self._rows(client, admin, scope=str(cenario["vendas"]))
-        alem_de_ver = lambda r: any(p["key"] != "colecao.ver" for p in r["permissions"])  # noqa: E731
-        assert {r["email"] for r in so_vendas if not r["is_admin"] and alem_de_ver(r)} == {"maria@example.com"}
-        financeiro = self._rows(client, admin, scope=str(cenario["financeiro"]))
-        assert not any(alem_de_ver(r) for r in financeiro if not r["is_admin"])
+        for colecao_id in (cenario["vendas"], cenario["financeiro"]):
+            rows = self._rows(client, admin, scope=str(colecao_id))
+            assert [r["email"] for r in rows] == ["admin@example.com"]
         globais = self._rows(client, admin, scope="global")
+        assert "maria@example.com" in {r["email"] for r in globais}
         assert all(r["workspace_id"] is None for r in globais)
 
     def test_filtro_por_grupo_e_so_avulsas(self, client, admin, cenario):
         do_grupo = self._rows(client, admin, group_id=cenario["grupo"])
         assert {r["email"] for r in do_grupo} == {"maria@example.com"}
         avulsas = self._rows(client, admin, only_direct="true")
-        assert {r["email"] for r in avulsas} == {"maria@example.com"}
-        assert all(r["workspace_id"] == cenario["vendas"] for r in avulsas if any(p["direct"] for p in r["permissions"]))
+        assert [(r["email"], r["workspace_id"]) for r in avulsas] == [("maria@example.com", None)]
 
     def test_parametros_invalidos_dao_422(self, client, admin, cenario):
         assert client.get("/access/report", params={"scope": "abc"}, headers=admin).status_code == 422
@@ -473,6 +537,4 @@ class TestRelatorio:
 
     def test_filtro_por_pessoa_deixa_so_ela(self, client, admin, cenario):
         rows = self._rows(client, admin, user_id=cenario["maria"])
-        assert {r["email"] for r in rows} == {"maria@example.com"}
-        # Vendas e global pelo que foi dado a ela; Financeiro só pela leitura do grupo padrão
-        assert {r["workspace_id"] for r in rows} == {None, cenario["vendas"], cenario["financeiro"]}
+        assert [(r["email"], r["workspace_id"]) for r in rows] == [("maria@example.com", None)]

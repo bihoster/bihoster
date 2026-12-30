@@ -6,7 +6,7 @@ import MenuIcon from "./MenuIcon";
 export type HomeReportAction = "about" | "favorite" | "thumbnail" | "edit" | "access" | "folders" | "delete";
 
 /** Menu de tres pontinhos de um relatorio na tela inicial: as mesmas acoes do relatorio dentro da colecao, cada uma com a
- * permissao da colecao do relatorio, mais "Gerenciar acesso". O servidor confere de novo em cada rota. */
+ * permissao dada no relatorio, mais "Gerenciar acesso". O servidor confere de novo em cada rota. */
 export default function HomeReportMenu({
   entry,
   isFavorite,
@@ -17,13 +17,12 @@ export default function HomeReportMenu({
   onAction: (action: HomeReportAction, entry: HomeReportEntry) => void;
 }) {
   const access = useAccess();
-  const ws = entry.collection_id;
-  const canEdit = access.canIn("relatorio.editar", ws);
+  const canEdit = access.canInReport("relatorio.editar", entry.id);
   // A miniatura fica dentro de Editar; o item solto so sobra para quem gera miniatura mas nao edita
-  const canThumbnail = !canEdit && access.canIn("relatorio.miniatura", ws);
+  const canThumbnail = !canEdit && access.canInReport("relatorio.miniatura", entry.id);
   // Importado excluido volta na proxima sincronizacao: nao se oferece
-  const canDelete = !entry.in_root && access.canIn("relatorio.excluir", ws);
-  const canManageAccess = entry.can_share || access.can("permissoes.editar") || access.canInReport("relatorio.compartilhar", entry.id, ws);
+  const canDelete = !entry.in_root && access.canInReport("relatorio.excluir", entry.id);
+  const canManageAccess = entry.can_share || access.can("permissoes.editar") || access.canInReport("relatorio.compartilhar", entry.id);
   const canOpen = entry.can_open !== false;
 
   function item(action: HomeReportAction, icon: string, label: string, close: () => void, danger = false) {

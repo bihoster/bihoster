@@ -195,39 +195,7 @@ def _mudanca_de_acesso(group, ws, before, after):
     return {"kind": "access", "group_id": group["id"], "group_name": group["name"], "workspace_name": ws["name"], "before": before, "after": after}
 
 
-def test_mudar_acesso_do_grupo_e_reverter(client, db_session):
-    admin = _admin(client)
-    ws = _workspace(client, admin)
-    group = _group(client, admin)
-    dar_papel(client, admin, ws["id"], group["id"], "editor")
-    entry = _registro_antigo(
-        client, db_session, admin, action="set_access", workspace_id=ws["id"], entity_id=group["id"],
-        details=f"{group['name']} -> editor", change=_mudanca_de_acesso(group, ws, "viewer", "editor"),
-    )
-    assert "de editor para leitor" in entry["revert_summary"]
-
-    assert _revert(client, admin, entry).status_code == 200
-
-    assert papel_do_grupo(client, admin, ws["id"], group["id"]) == "viewer"
-
-
-def test_primeiro_acesso_do_grupo_reverte_para_sem_acesso(client, db_session):
-    admin = _admin(client)
-    ws = _workspace(client, admin)
-    group = _group(client, admin)
-    dar_papel(client, admin, ws["id"], group["id"], "editor")
-    entry = _registro_antigo(
-        client, db_session, admin, action="set_access", workspace_id=ws["id"], entity_id=group["id"],
-        details=f"{group['name']} -> editor", change=_mudanca_de_acesso(group, ws, None, "editor"),
-    )
-    assert "de editor para sem acesso" in entry["revert_summary"]
-
-    _revert(client, admin, entry)
-
-    assert papel_do_grupo(client, admin, ws["id"], group["id"]) is None
-
-
-def test_acesso_removido_pode_ser_revertido(client, db_session):
+def test_acesso_dado_a_colecao_nao_pode_mais_ser_revertido(client, db_session):
     admin = _admin(client)
     ws = _workspace(client, admin)
     group = _group(client, admin)
@@ -236,11 +204,11 @@ def test_acesso_removido_pode_ser_revertido(client, db_session):
         details=f"{group['name']} -> sem acesso", change=_mudanca_de_acesso(group, ws, "editor", None),
     )
     assert removal["action_label"] == "Acesso de grupo removido"
-    assert papel_do_grupo(client, admin, ws["id"], group["id"]) is None
 
-    assert _revert(client, admin, removal).status_code == 200
+    resposta = _revert(client, admin, removal)
 
-    assert papel_do_grupo(client, admin, ws["id"], group["id"]) == "editor"
+    assert resposta.status_code >= 400
+    assert "organiza" in str(resposta.json()["detail"])
 
 
 def test_mudar_permissoes_do_grupo_e_reverter(client, db_session):

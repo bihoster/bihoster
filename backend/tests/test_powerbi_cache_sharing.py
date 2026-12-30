@@ -10,7 +10,10 @@ from fastapi.testclient import TestClient
 from app.core import cache_warmup
 from app.core import powerbi as powerbi_core
 from app.routers import powerbi as embed_router
-from tests.access_helpers import grupo_padrao_id, tirar_acesso
+from app.models.access_grant import AccessGrant
+from app.models.report_grant import ReportGrant
+from tests.access_helpers import grupo_padrao_id
+from tests.conftest import dar_na_colecao
 
 PASSWORD = "SenhaForte123"
 
@@ -53,6 +56,11 @@ def _setup(client, datasets: list[str | None] | None = None):
     return admin, workspace, reports
 
 
+def _todos_veem(client, db_session, admin, workspace):
+    """Da ao grupo "Todos os usuarios" o ver de cada relatorio da colecao."""
+    dar_na_colecao(db_session, workspace["id"], ["colecao.ver"], group_id=grupo_padrao_id(client, admin))
+
+
 def _embed(client, headers, workspace, report, *, generate, rls=False):
     url = f"/workspaces/{workspace['id']}/powerbi/reports/{report['id']}/embed"
     with patch.object(powerbi_core, "get_report_details", return_value={"embedUrl": "https://embed/x"}), patch.object(
@@ -62,8 +70,9 @@ def _embed(client, headers, workspace, report, *, generate, rls=False):
 
 
 class TestTokenCompartilhado:
-    def test_sem_rls_o_segundo_usuario_recebe_o_mesmo_token_sem_gerar_outro(self, client):
+    def test_sem_rls_o_segundo_usuario_recebe_o_mesmo_token_sem_gerar_outro(self, client, db_session):
         admin, workspace, (report,) = _setup(client, ["ds-1"])
+        _todos_veem(client, db_session, admin, workspace)
         outro = _headers_de(client, "pessoa@example.com")
         generate = MagicMock(return_value=_token("token-unico"))
 
@@ -74,8 +83,9 @@ class TestTokenCompartilhado:
         assert r1.json()["access_token"] == r2.json()["access_token"] == "token-unico"
         assert generate.call_count == 1
 
-    def test_com_rls_cada_usuario_recebe_um_token_com_a_propria_identidade(self, client):
+    def test_com_rls_cada_usuario_recebe_um_token_com_a_propria_identidade(self, client, db_session):
         admin, workspace, (report,) = _setup(client, ["ds-1"])
+        _todos_veem(client, db_session, admin, workspace)
         outro = _headers_de(client, "pessoa@example.com")
         generate = MagicMock(side_effect=[_token("do-admin"), _token("da-pessoa")])
 
@@ -89,15 +99,18 @@ class TestTokenCompartilhado:
         # Cada token fica na entrada do proprio usuario, nunca na compartilhada
         assert not [k for k in embed_router._embed_cache if k[2] is None]
 
-    def test_quem_perdeu_o_acesso_a_colecao_nao_recebe_o_token_compartilhado(self, client):
+    def test_quem_perdeu_o_acesso_ao_relatorio_nao_recebe_o_token_compartilhado(self, client, db_session):
         admin, workspace, (report,) = _setup(client, ["ds-1"])
+        _todos_veem(client, db_session, admin, workspace)
         outro = _headers_de(client, "pessoa@example.com")
         generate = MagicMock(return_value=_token())
         assert _embed(client, admin, workspace, report, generate=generate).status_code == 200
         assert _embed(client, outro, workspace, report, generate=generate).status_code == 200
 
         # Tira o acesso do grupo padrao ("Todos os usuarios"): a pessoa deixa de ser membro
-        tirar_acesso(client, admin, workspace["id"], grupo_padrao_id(client, admin))
+        db_session.query(AccessGrant).filter(AccessGrant.group_id == grupo_padrao_id(client, admin)).delete()
+        db_session.query(ReportGrant).filter(ReportGrant.group_id == grupo_padrao_id(client, admin)).delete()
+        db_session.commit()
 
         resp = _embed(client, outro, workspace, report, generate=generate)
 
@@ -166,7 +179,6 @@ class TestInfoDeAtualizacaoEmLote:
     def test_exige_acesso_a_colecao(self, client):
         admin, workspace, _ = _setup(client, ["ds-1"])
         outro = _headers_de(client, "pessoa@example.com")
-        tirar_acesso(client, admin, workspace["id"], grupo_padrao_id(client, admin))
 
         resp = self._chama(client, outro, workspace, MagicMock())
 
@@ -360,6 +372,7 @@ class TestAuditoriaDeAbertura:
 
     def test_cada_pessoa_conta_a_propria_visita(self, client, db_session):
         admin, workspace, (report,) = _setup(client, ["ds-1"])
+        _todos_veem(client, db_session, admin, workspace)
         outro = _headers_de(client, "pessoa@example.com")
         generate = MagicMock(return_value=_token())
 
@@ -385,8 +398,6 @@ class TestAuditoriaDeAbertura:
     def test_quem_nao_tem_acesso_nao_gera_visita(self, client, db_session):
         admin, workspace, (report,) = _setup(client, ["ds-1"])
         intruso = _headers_de(client, "intruso@example.com")
-        # Tira o acesso do grupo padrao ("Todos os usuarios"): a pessoa deixa de ser membro
-        tirar_acesso(client, admin, workspace["id"], grupo_padrao_id(client, admin))
 
         resp = _embed(client, intruso, workspace, report, generate=MagicMock(return_value=_token()))
 

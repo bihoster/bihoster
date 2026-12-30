@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import * as emailApi from "../api/emailSettings";
 import { useAccess } from "../context/AccessContext";
 
-/** O envio de relatorio por e-mail esta disponivel pra esta pessoa nesta colecao? So com a permissao de exportar por
- * e-mail (que nenhum atalho liga: so o administrador da plataforma e quem recebeu esse item de proposito) e so quando o
- * servidor de e-mail ja foi configurado. Quem nao tem a permissao nem chega a consultar o servidor. Em caso de falha na
- * consulta, o envio simplesmente nao aparece. */
-export function useCanSendByEmail(workspaceId: number | null | undefined): boolean {
-  const allowed = useAccess().canIn("relatorio.exportar", workspaceId);
+/** Diz se o envio de um relatorio por e-mail esta disponivel pra esta pessoa. So com a permissao de exportar por e-mail
+ * no relatorio (que so os niveis "Ver e exportar" para cima ligam) e so quando o servidor de e-mail ja foi configurado.
+ * Quem nao exporta nenhum relatorio nem chega a consultar o servidor. Em caso de falha na consulta, o envio
+ * simplesmente nao aparece. */
+export function useCanSendByEmail(): (reportId: number) => boolean {
+  const access = useAccess();
   const [configured, setConfigured] = useState(false);
+  const mayExport = access.canInAnyReport("relatorio.exportar");
 
   useEffect(() => {
-    if (!allowed) return;
+    if (!mayExport) return;
     let cancelled = false;
     emailApi
       .getEmailStatus()
@@ -22,7 +23,7 @@ export function useCanSendByEmail(workspaceId: number | null | undefined): boole
     return () => {
       cancelled = true;
     };
-  }, [allowed]);
+  }, [mayExport]);
 
-  return allowed && configured;
+  return (reportId) => configured && access.canInReport("relatorio.exportar", reportId);
 }

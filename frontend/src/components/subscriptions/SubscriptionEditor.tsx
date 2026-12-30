@@ -90,7 +90,6 @@ export default function SubscriptionEditor({
   reportName,
   dynamicNote = false,
   reportId = null,
-  workspaceId = null,
 }: {
   draft: Draft;
   onChange: (next: Draft) => void;
@@ -103,13 +102,12 @@ export default function SubscriptionEditor({
   dynamicNote?: boolean;
   /** O relatório da assinatura: decide se a pessoa pode dar acesso a ele (sem isso a opção não aparece) */
   reportId?: number | null;
-  workspaceId?: number | null;
 }) {
   const id = useId();
   const access = useOptionalAccess();
   // So mostra o que o servidor vai aceitar: usar a IA e poder compartilhar o relatorio (ele confere de novo)
   const canUseAi = access?.can("ia.usar") ?? false;
-  const canGrantAccess = access ? access.canInReport("relatorio.compartilhar", reportId, workspaceId) || access.can("permissoes.editar") : false;
+  const canGrantAccess = access ? access.canInReport("relatorio.compartilhar", reportId) || access.can("permissoes.editar") : false;
   const [moreOpen, setMoreOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });

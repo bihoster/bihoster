@@ -61,7 +61,7 @@ def _set_actions(entries: list[tuple[HomeReportEntry, Report]], db: Session, acc
     for entry, report in entries:
         keys = access.report_keys(report.id, report.collection_id, links.get(report.id, []))
         entry.can_share = access.is_admin or access.has_global("permissoes.editar") or "relatorio.compartilhar" in keys
-        entry.can_folders = access.is_admin or "relatorio.editar" in keys
+        entry.can_folders = access.has_global("colecao.organizar") or "relatorio.editar" in keys
         dataset = datasets.get((report.powerbi_connection_id, report.pbi_workspace_id, report.pbi_dataset_id))
         if dataset is None:
             continue
@@ -122,8 +122,6 @@ def _accessible_reports(db: Session, user_id: int, with_catalog: bool = False) -
         root_id = db.query(Workspace.id).filter(Workspace.system_key == ROOT_KEY).scalar()
         if admin and root_id is not None:
             workspace_ids.add(root_id)
-    if not workspace_ids and not whole_catalog:
-        return _Visible({}, {})
 
     # Para cada relatorio vinculado, a primeira coleção vinculada que a pessoa acessa
     linked_folder: dict[int, int] = {}
@@ -137,16 +135,10 @@ def _accessible_reports(db: Session, user_id: int, with_catalog: bool = False) -
         linked_folder.setdefault(report_id, collection_id)
 
     query = db.query(Report)
-    if not whole_catalog:
-        query = query.filter((Report.collection_id.in_(workspace_ids)) | (Report.id.in_(list(linked_folder) or [-1])))
+    if not whole_catalog and not admin:
+        query = query.filter(Report.id.in_(list(access.reports_with("relatorio.ver")) or [-1]))
     reports = query.order_by(Report.name, Report.id).all()
-    openable = {
-        r.id
-        for r in reports
-        if r.collection_id in workspace_ids
-        or r.id in linked_folder
-        or (whole_catalog and access.has_in_report("relatorio.ver", r.id, r.collection_id))
-    }
+    openable = {r.id for r in reports if access.can_view_report(r.id)}
     # A coleção por onde o relatorio se abre: a dele ou, se ela nao ve essa (ou e a Raiz), a primeira vinculada
     folder_of = {
         r.id: r.collection_id if r.collection_id in workspace_ids and r.collection_id != root_id else linked_folder.get(r.id, r.collection_id)

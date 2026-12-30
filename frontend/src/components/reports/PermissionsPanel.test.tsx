@@ -64,14 +64,15 @@ describe("PermissionsPanel", () => {
   it("lista quem tem acesso com o preset e de onde vem cada acesso", async () => {
     await abrir([
       entry(),
-      entry({ subject_kind: "group", subject_id: 7, name: "Diretoria", email: null, permissions: [], effective: ["relatorio.ver"], preset: null, origins: [{ kind: "folder", label: "Financeiro" }, { kind: "inherited", label: "Herdado de Geral" }] }),
+      entry({ subject_kind: "group", subject_id: 7, name: "Diretoria", email: null, permissions: ["relatorio.ver"], effective: ["relatorio.ver"], preset: "ver" }),
     ]);
 
     expect(screen.getByText("Ana Souza")).toBeTruthy();
     expect(screen.getByText(/ana@example.com · Direto/)).toBeTruthy();
-    expect(screen.getByText(/Grupo · Financeiro · Herdado de Geral/)).toBeTruthy();
+    expect(screen.getByText(/Grupo · Direto/)).toBeTruthy();
     expect((screen.getByLabelText("Acesso de Ana Souza") as HTMLSelectElement).value).toBe("ver");
-    expect((screen.getByLabelText("Acesso de Diretoria") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Acesso de Diretoria") as HTMLSelectElement).value).toBe("ver");
+    expect(screen.queryByRole("option", { name: "Pela coleção" })).toBeNull();
   });
 
   it("sem ninguem mostra o estado vazio com a acao certa", async () => {
