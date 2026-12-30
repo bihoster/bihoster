@@ -29,6 +29,8 @@ function modeOf(ranges: ScheduleRange[]): UserMode {
 }
 
 interface Props {
+  /** Horário do grupo ou da pessoa só neste relatório */
+  reportId?: number;
   kind: ScheduleKind;
   id: number;
   /** Quem só pode ver o horário (sem a permissão de definir): mostra tudo travado, sem Salvar */
@@ -37,7 +39,7 @@ interface Props {
 
 /** Horário de acesso de um grupo ou de uma pessoa. No grupo, a lista de faixas vazia significa sem limite. Na pessoa, é
  * a exceção individual: com faixas (ou "sem limite") vale só ela, no lugar das dos grupos; sem nada, segue os grupos. */
-export default function ScheduleEditor({ kind, id, readOnly = false }: Props) {
+export default function ScheduleEditor({ kind, id, readOnly = false, reportId }: Props) {
   const { showToast } = useToast();
   const [saved, setSaved] = useState<ScheduleRange[]>([]);
   const [draft, setDraft] = useState<ScheduleRange[]>([]);
@@ -51,7 +53,7 @@ export default function ScheduleEditor({ kind, id, readOnly = false }: Props) {
   useEffect(() => {
     let cancelled = false;
     schedulesApi
-      .getSchedule(kind, id)
+      .getSchedule(kind, id, ...(reportId == null ? [] : [reportId]))
       .then((schedule) => {
         if (cancelled) return;
         setSaved(schedule.ranges);
@@ -65,7 +67,7 @@ export default function ScheduleEditor({ kind, id, readOnly = false }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [kind, id]);
+  }, [kind, id, reportId]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const mode = modeOf(draft);
@@ -87,7 +89,7 @@ export default function ScheduleEditor({ kind, id, readOnly = false }: Props) {
   async function save() {
     setSaving(true);
     try {
-      const result = await schedulesApi.setSchedule(kind, id, draft);
+      const result = await schedulesApi.setSchedule(kind, id, draft, ...(reportId == null ? [] : [reportId]));
       setSaved(result.ranges);
       setDraft(result.ranges);
       showToast("Horário de acesso salvo.");
@@ -101,20 +103,26 @@ export default function ScheduleEditor({ kind, id, readOnly = false }: Props) {
   if (loading) return <p className="access-intro">Carregando o horário de acesso...</p>;
   if (loadError) return <p className="auth-error">Não foi possível carregar o horário de acesso.</p>;
 
-  const showRanges = kind !== "user" || mode === "ranges";
+  // No horário de um relatório não há "seguir os grupos": sem faixas é sem limite
+  const userModes = kind === "user" && reportId == null;
+  const showRanges = !userModes || mode === "ranges";
 
   return (
     <section className="schedule-editor" aria-label="Horário de acesso">
       <h3 style={{ margin: 0, fontSize: 15 }}>Horário de acesso</h3>
       <p className="access-intro">
-        {kind === "report"
+        {reportId != null
+          ? kind === "group"
+            ? "Dias e horas em que as pessoas deste grupo podem abrir este relatório. Sem nenhuma faixa, não há limite. Administradores nunca são limitados."
+            : "Dias e horas em que esta pessoa pode abrir este relatório. Com faixas aqui, elas valem no lugar das dos grupos dela neste relatório."
+          : kind === "report"
           ? "Dias e horas em que este relatório pode ser aberto ou exportado. Sem nenhuma faixa, não há limite. Vale para todas as pessoas, menos para administradores, e soma-se ao horário de acesso de cada pessoa."
           : kind === "group"
           ? "Dias e horas em que as pessoas deste grupo podem usar o sistema. Sem nenhuma faixa, não há limite. Quem está em mais de um grupo com faixas entra quando qualquer um permitir. Administradores nunca são limitados."
           : "Por padrão a pessoa segue o horário dos grupos dela. Uma exceção aqui substitui o horário dos grupos, para mais ou para menos."}
       </p>
 
-      {kind === "user" && (
+      {userModes && (
         <fieldset className="schedule-modes" disabled={readOnly || saving}>
           <legend className="field-hint">Horário desta pessoa</legend>
           {(

@@ -57,19 +57,20 @@ class TestEmbed:
         assert kwargs["custom_data"] == "|empresa:Alfa|empresa:Beta|unidade:*|"
         assert kwargs["roles"] == ["Filtro"] and kwargs["username"] == "ana@example.com" and kwargs["dataset_id"] == "ds-1"
 
-    def test_campo_sem_valor_nega_sem_gerar_token_inclusive_para_o_administrador(self, client, cena):
+    def test_quem_nao_tem_valor_no_campo_ve_tudo_dele(self, client, cena):
         _ligar(client, cena, [_v(cena["ana_u"], "empresa", "Alfa")])
 
-        for quem in ("ana", "beto", "admin"):
+        for quem, esperado in (("ana", "|empresa:Alfa|unidade:*|"), ("beto", "|empresa:*|unidade:*|"), ("admin", "|empresa:*|unidade:*|")):
             resposta, gerador = _abrir(client, cena, quem)
-            assert resposta.status_code == 403
-            gerador.assert_not_called()
+            assert resposta.status_code == 200
+            assert gerador.call_args.kwargs["custom_data"] == esperado
 
     def test_filtro_sem_nenhum_valor_ja_vale(self, client, db_session, cena):
         _ligar(client, cena, [])
 
         assert dataset_security.has_mapping(db_session, db_session.get(Report, cena["rel1"]["id"]))
-        assert _abrir(client, cena, "ana")[0].status_code == 403
+        resposta, gerador = _abrir(client, cena, "ana")
+        assert resposta.status_code == 200 and gerador.call_args.kwargs["custom_data"] == "|empresa:*|unidade:*|"
 
     def test_acima_de_mil_caracteres_nega_sem_truncar(self, client, cena):
         valores = [_v(cena["ana_u"], "empresa", f"{i:02d}" + "x" * 90) for i in range(12)] + [_v(cena["ana_u"], "unidade")]
@@ -116,7 +117,8 @@ class TestEmbed:
         db_session.commit()
 
         assert data_filter.has_filter(db_session, relatorio)
-        assert _abrir(client, cena, "ana")[0].status_code == 403
+        resposta, gerador = _abrir(client, cena, "ana")
+        assert resposta.status_code == 200 and gerador.call_args.kwargs["custom_data"] == "|empresa:*|unidade:*|"
 
     def test_filtro_e_funcoes_juntos_no_banco_negam(self, client, db_session, cena):
         _ligar(client, cena, _completo(cena))
@@ -158,8 +160,8 @@ class TestEmbed:
         with patch.object(rls_output, "switch_on", return_value=True):
             identidade = rls_output.identity_for_user(db_session, cena["ana_u"], relatorio)
             assert identidade.as_export_identity()["customData"] == "|empresa:Alfa|unidade:*|"
-            with pytest.raises(rls_output.RlsOutputBlocked):
-                rls_output.identity_for_user(db_session, cena["beto_u"], relatorio)
+            livre = rls_output.identity_for_user(db_session, cena["beto_u"], relatorio)
+            assert livre.as_export_identity()["customData"] == "|empresa:*|unidade:*|"
 
 
 class TestConfiguracao:
@@ -216,11 +218,12 @@ class TestConfiguracao:
         assert client.get(url, headers=cena["admin"]).json()["configured_on_dataset_id"] == cena["ds1"].id
 
     def test_quem_ficaria_sem_abrir(self, client, cena):
-        _ligar(client, cena, _completo(cena))
+        demais = [_v(cena["ana_u"], "empresa", f"{i:02d}" + "x" * 90) for i in range(12)]
+        _ligar(client, cena, demais)
 
         nomes = {p["email"] for p in client.get(_url(cena, sufixo="/blocked"), headers=cena["admin"]).json()}
 
-        assert "beto@example.com" in nomes and "ana@example.com" not in nomes
+        assert "ana@example.com" in nomes and "beto@example.com" not in nomes
 
     def test_desligar_apaga_tudo_e_volta_ao_de_antes(self, client, db_session, cena):
         _ligar(client, cena, _completo(cena))

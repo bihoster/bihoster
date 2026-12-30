@@ -63,12 +63,8 @@ class TestExportacaoEEnvio:
             {"username": "admin@example.com", "roles": ["Filtro"], "datasets": ["ds-1"], "customData": ALFA}
         ]
 
-    @pytest.mark.parametrize("chave,sem_valor", [(False, False), (True, True)])
-    def test_chave_desligada_ou_pessoa_sem_valor_nada_sai(self, client, db_session, cena, monkeypatch, chave, sem_valor):
-        _preparar(client, db_session, cena, chave=chave)
-        if sem_valor:
-            db_session.query(DatasetFilterValue).filter_by(user_id=cena["admin_u"].id).delete()
-            db_session.commit()
+    def test_chave_desligada_nada_sai(self, client, db_session, cena, monkeypatch):
+        _preparar(client, db_session, cena, chave=False)
 
         resposta, exportador = _exportar(client, cena, "admin", monkeypatch)
 
@@ -98,12 +94,13 @@ class TestExportacaoEEnvio:
 
         with p1, p2, p3, patch.object(powerbi_core, "export_report", exportador), patch.object(report_delivery, "send_email"):
             enviado = client.post(url, json={"to": "beto@example.com", "format": "PDF"}, headers=cena["admin"])
-            recusado = client.post(url, json={"to": "caio@example.com", "format": "PDF"}, headers=cena["admin"])
+            sem_valor = client.post(url, json={"to": "caio@example.com", "format": "PDF"}, headers=cena["admin"])
 
         assert enviado.status_code == 202, enviado.text
-        assert recusado.status_code == 400
-        assert exportador.call_count == 1
-        assert exportador.call_args.kwargs["identities"][0]["customData"] == BETA
+        assert sem_valor.status_code == 202
+        assert exportador.call_count == 2
+        enviados = [c.kwargs["identities"][0]["customData"] for c in exportador.call_args_list]
+        assert enviados == [BETA, "|empresa:*|unidade:*|"]
 
     def test_conta_bloqueada_nao_recebe(self, client, db_session, cena):
         _preparar(client, db_session, cena)
@@ -125,7 +122,7 @@ class TestAssinatura:
         db_session.commit()
         return m
 
-    def test_cada_destinatario_recebe_o_seu_custom_data_e_quem_nao_tem_valor_nada(self, db_session, make_user):
+    def test_cada_destinatario_recebe_o_seu_custom_data(self, db_session, make_user):
         m = self._montar(db_session, make_user, ["ana@empresa.com", "beto@empresa.com", "caio@empresa.com"])
         deliver, chamadas = entrega(["ok"])
 
@@ -134,6 +131,7 @@ class TestAssinatura:
         assert [(c["recipients"], c["identities"][0]["customData"]) for c in chamadas] == [
             (["ana@empresa.com"], "|empresa:Alfa|"),
             (["beto@empresa.com"], "|empresa:Beta|"),
+            (["caio@empresa.com"], "|empresa:*|"),
         ]
 
     def test_modelo_que_nao_exige_identidade_nao_envia(self, db_session, make_user):
@@ -296,7 +294,7 @@ class TestTvAoVivo:
         assert (primeiro.access_token, segundo.access_token) == (ALFA, BETA)
         assert gerador.call_args.kwargs["username"] == "bihoster-funcoes"
 
-    @pytest.mark.parametrize("montador,funcao", [(None, None), ("caio_u", "Filtro"), ("ana_u", "Outra")])
+    @pytest.mark.parametrize("montador,funcao", [(None, None), ("ana_u", "Outra")])
     def test_item_sem_identidade_valida_nao_gera_token(self, client, db_session, cena, montador, funcao):
         _preparar(client, db_session, cena)
         tv, item = _tv(db_session, cena, montador, funcao)

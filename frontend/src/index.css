@@ -7237,3 +7237,26 @@ table.table tr:last-child td {
 .df-start { align-self: flex-start; }
 .df-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .df-blocked { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.df-add-value { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.df-add-value .input { flex: 1; min-width: 180px; }
+.rpt-entry.rpt-entry-menu { grid-template-columns: 32px minmax(0, 1fr) auto; }
+.rpt-entry-inline { padding: 8px 0 8px 42px; border-bottom: 1px solid var(--color-border); }
+/* Dentro da janela do filtro a lista abre no fluxo, senao a rolagem da janela corta as opcoes */
+.df-section .multiselect-panel { position: static; margin-top: 6px; }
+.df-values { border: 0; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.df-values legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.df-options { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; padding-left: 2px; }
+.df-result { margin: 8px 0; font-size: 13px; font-weight: 600; }
+.df-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.pbf { display: flex; flex-direction: column; gap: 8px; }
+.pbf-title { display: flex; align-items: center; gap: 8px; }
+.pbf-card { border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+.pbf-card-on { border-color: var(--color-primary-text); border-left-width: 4px; }
+.pbf-top { display: flex; align-items: stretch; }
+.pbf-head { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border: 0; background: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+.pbf-head strong, .pbf-summary { display: block; overflow-wrap: anywhere; }
+.pbf-summary { font-size: 13px; color: var(--color-text-muted); }
+.pbf-head:hover, .pbf-clear:hover { background: var(--color-surface-hover); }
+.pbf-clear { border: 0; background: none; color: var(--color-text-muted); padding: 0 10px; cursor: pointer; }
+.pbf-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+.rpt-drawer-body[hidden] { display: none; }

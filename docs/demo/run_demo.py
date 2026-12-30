@@ -38,10 +38,11 @@ import fake_powerbi  # noqa: E402
 
 fake_powerbi.start(fake_powerbi.PORT)
 
-from app.core import powerbi  # noqa: E402
+from app.core import powerbi, report_layout  # noqa: E402
 
 powerbi.AAD_TOKEN_URL = f"http://127.0.0.1:{fake_powerbi.PORT}" + "/{tenant_id}/oauth2/v2.0/token"
 powerbi.POWERBI_API_BASE = f"http://127.0.0.1:{fake_powerbi.PORT}/v1.0/myorg"
+report_layout.FABRIC_API_BASE = f"http://127.0.0.1:{fake_powerbi.PORT}/v1"
 
 import uvicorn  # noqa: E402
 

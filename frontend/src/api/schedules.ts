@@ -16,12 +16,17 @@ export interface Schedule {
   timezone: string;
 }
 
-export async function getSchedule(kind: ScheduleKind, id: number): Promise<Schedule> {
-  const { data } = await api.get(`/access-schedules/${kind}s/${id}`);
+/** Com `reportId`, é o horário do grupo ou da pessoa só naquele relatório */
+function scheduleUrl(kind: ScheduleKind, id: number, reportId?: number): string {
+  return reportId == null ? `/access-schedules/${kind}s/${id}` : `/access-schedules/reports/${reportId}/${kind}s/${id}`;
+}
+
+export async function getSchedule(kind: ScheduleKind, id: number, reportId?: number): Promise<Schedule> {
+  const { data } = await api.get(scheduleUrl(kind, id, reportId));
   return data;
 }
 
-export async function setSchedule(kind: ScheduleKind, id: number, ranges: ScheduleRange[]): Promise<Schedule> {
-  const { data } = await api.put(`/access-schedules/${kind}s/${id}`, { ranges });
+export async function setSchedule(kind: ScheduleKind, id: number, ranges: ScheduleRange[], reportId?: number): Promise<Schedule> {
+  const { data } = await api.put(scheduleUrl(kind, id, reportId), { ranges });
   return data;
 }

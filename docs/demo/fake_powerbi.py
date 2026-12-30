@@ -8,6 +8,7 @@ internet nem usa dado real.
 Uso isolado: python fake_powerbi.py   (sobe em http://127.0.0.1:8765)
 Normalmente quem sobe e o run_demo.py, junto com o backend."""
 
+import base64
 import json
 import re
 import struct
@@ -151,6 +152,25 @@ _REPORT = re.compile(r"^/v1\.0/myorg/groups/([^/]+)/reports/([^/]+)(/.*)?$")
 _DATASET = re.compile(r"^/v1\.0/myorg/groups/([^/]+)/datasets/([^/]+)(/.*)?$")
 
 
+# Colunas e valores ficticios do modelo, para as listas do Filtro de dados
+MODEL_COLUMNS = {
+    ("Empresas", "Empresa"): ["Empresa Alfa", "Empresa Beta", "Empresa Gama", "Empresa Delta"],
+    ("Unidades", "Região"): ["Norte", "Sul", "Sudeste"],
+}
+
+
+def _slicer_parts() -> list[dict]:
+    """Um segmentador de cada coluna ficticia, na primeira pagina."""
+    containers = []
+    for table, column in MODEL_COLUMNS:
+        field = {"Column": {"Expression": {"SourceRef": {"Source": "t"}}, "Property": column}}
+        single = {"visualType": "slicer", "prototypeQuery": {"From": [{"Name": "t", "Entity": table}], "Select": [field]}}
+        containers.append({"config": json.dumps({"singleVisual": single})})
+    report = {"sections": [{"name": "ReportSection1", "displayName": "Visão geral", "visualContainers": containers}]}
+    payload = base64.b64encode(json.dumps(report).encode("utf-8")).decode("ascii")
+    return [{"path": "report.json", "payload": payload}]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:  # silencioso: o backend ja loga o que importa
         pass
@@ -179,12 +199,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"id": report.group(2), "status": "Running", "percentComplete": 0}, 202)
         if _DATASET.match(path) and path.endswith("/refreshes"):
             return self._send(202, b"{}")
+        if path.startswith("/v1/workspaces/") and path.endswith("/getDefinition"):
+            return self._json({"definition": {"parts": _slicer_parts()}})
         if _DATASET.match(path) and path.endswith("/executeQueries"):
             return self._execute_queries(raw)
         self._json({"error": {"code": "NotFound", "message": "Rota nao simulada"}}, 404)
 
     def _execute_queries(self, raw: bytes) -> None:
-        """So as consultas que o portal faz para listar as medidas de um modelo (lista da gaveta de Alertas)."""
+        """So as consultas que o portal faz para listar medidas (Alertas) e colunas e valores (Filtro de dados)."""
         try:
             query = json.loads(raw or b"{}")["queries"][0]["query"]
         except (KeyError, IndexError, ValueError):
@@ -192,6 +214,12 @@ class Handler(BaseHTTPRequestHandler):
         if "INFO.VIEW.MEASURES" in query:
             rows = [{"[Name]": name, "[Table]": table} for table, name in MODEL_MEASURES]
             return self._json({"results": [{"tables": [{"rows": rows}]}]})
+        if "COLUMNSTATISTICS" in query:
+            rows = [{"[Table Name]": table, "[Column Name]": column, "[Cardinality]": len(values)} for (table, column), values in MODEL_COLUMNS.items()]
+            return self._json({"results": [{"tables": [{"rows": rows}]}]})
+        for (table, column), values in MODEL_COLUMNS.items():
+            if f"DISTINCT('{table}'[{column}])" in query:
+                return self._json({"results": [{"tables": [{"rows": [{f"{table}[{column}]": value} for value in values]}]}]})
         # Como alguns modelos de verdade: INFO.MEASURES recusado, e o portal cai para INFO.VIEW.MEASURES
         self._json({"error": {"code": "DatasetExecuteQueriesError", "message": "Consulta nao simulada"}}, 400)
 

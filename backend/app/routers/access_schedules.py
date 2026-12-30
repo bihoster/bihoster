@@ -1,5 +1,7 @@
 """Horario de acesso de grupos e pessoas (ver core/access_schedule.py): quem tem faixas so entra dentro delas."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -20,7 +22,7 @@ from app.core.database import get_db
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_schedule import AccessScheduleRange
 from app.models.report import Report
-from app.models.report_schedule import ReportScheduleRange
+from app.models.report_schedule import ReportScheduleRange, ReportSubjectScheduleRange
 from app.models.user import User
 from app.models.workspace import Group, GroupMember
 
@@ -189,3 +191,76 @@ def set_report_schedule(
     )
     return _out(db, _report_rows(db, report_id))
 
+
+
+def _report_subject(db: Session, report_id: int, kind: str, subject_id: int):
+    """O relatorio e o grupo ou pessoa de um horario especifico, ou 404."""
+    report = db.get(Report, report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
+    model, column = (Group, "group_id") if kind == "groups" else (User, "user_id")
+    subject = db.get(model, subject_id)
+    if not subject:
+        raise HTTPException(status_code=404, detail="Grupo ou pessoa nao encontrado")
+    return report, subject, column
+
+
+def _subject_report_rows(db: Session, report_id: int, column: str, subject_id: int):
+    return (
+        db.query(ReportSubjectScheduleRange)
+        .filter(ReportSubjectScheduleRange.report_id == report_id, getattr(ReportSubjectScheduleRange, column) == subject_id)
+        .order_by(ReportSubjectScheduleRange.id)
+        .all()
+    )
+
+
+@router.get("/reports/{report_id}/{kind}/{subject_id}", response_model=ScheduleOut)
+def get_report_subject_schedule(
+    report_id: int,
+    kind: Literal["groups", "users"],
+    subject_id: int,
+    db: Session = Depends(get_db),
+    _=Depends(require_global_permission("membros.horario")),
+):
+    """O horario de um grupo ou de uma pessoa neste relatorio. Sem faixas, sem limite proprio."""
+    _, _, column = _report_subject(db, report_id, kind, subject_id)
+    return _out(db, _subject_report_rows(db, report_id, column, subject_id))
+
+
+@router.put("/reports/{report_id}/{kind}/{subject_id}", response_model=ScheduleOut)
+def set_report_subject_schedule(
+    report_id: int,
+    kind: Literal["groups", "users"],
+    subject_id: int,
+    data: ScheduleIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_global_permission("membros.horario")),
+):
+    """Troca as faixas de um grupo ou pessoa neste relatorio. As mesmas defesas do horario geral: ninguem afrouxa o proprio
+    limite, e a conta de administrador so e mexida por administrador."""
+    report, subject, column = _report_subject(db, report_id, kind, subject_id)
+    admin = is_platform_admin(db, current_user.id)
+    if kind == "groups":
+        if subject.is_admin_group:
+            raise HTTPException(status_code=400, detail="Administradores da plataforma nunca são limitados por horário.")
+        member = db.query(GroupMember).filter(GroupMember.group_id == subject_id, GroupMember.user_id == current_user.id).first()
+        if member and not admin:
+            raise HTTPException(status_code=400, detail="Você faz parte deste grupo e não pode mudar o horário dele. Peça para outra pessoa.")
+    else:
+        if subject_id == current_user.id and not admin:
+            raise HTTPException(status_code=400, detail="Você não pode mudar o seu próprio horário de acesso.")
+        check_can_touch_account(db, current_user, subject_id)
+
+    rows = _validated(data)
+    db.query(ReportSubjectScheduleRange).filter(
+        ReportSubjectScheduleRange.report_id == report_id, getattr(ReportSubjectScheduleRange, column) == subject_id
+    ).delete(synchronize_session=False)
+    for days, start, end in rows:
+        db.add(ReportSubjectScheduleRange(report_id=report_id, days=days, start_minute=start, end_minute=end, **{column: subject_id}))
+    db.commit()
+    who = subject.name if kind == "groups" else subject.email
+    log_action(
+        db, action="set_report_subject_schedule", entity="report", user_id=current_user.id, entity_id=report_id,
+        details=f"{report.name}, {who}: {_summary(rows)}",
+    )
+    return _out(db, _subject_report_rows(db, report_id, column, subject_id))

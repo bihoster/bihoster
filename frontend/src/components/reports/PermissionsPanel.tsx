@@ -1,20 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as panelApi from "../../api/accessPanel";
 import { getEmailStatus } from "../../api/emailSettings";
 import type { Panel, PanelEntry, PanelKind, Subject } from "../../api/accessPanel";
 import { extractErrorMessage } from "../../api/client";
 import { useToast } from "../../context/ToastContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
-import ConfirmDialog from "../ConfirmDialog";
+import * as filterApi from "../../api/dataFilter";
+import type { DataFilter } from "../../api/dataFilter";
+import { AccessContext } from "../../context/AccessContext";
+import KebabMenu from "../KebabMenu";
+import MenuIcon from "../MenuIcon";
+import ScheduleEditor from "../ScheduleEditor";
 import { Avatar } from "./Avatar";
 import DataFilterSection from "./DataFilterSection";
 import PermissionChecklist from "./PermissionChecklist";
 import PermissionLevelsHelp from "./PermissionLevelsHelp";
 import ReportScheduleSection from "./ReportScheduleSection";
+import SubjectFilterEditor from "./SubjectFilterEditor";
 
 const EMAIL = /^\S+@\S+\.\S+$/;
 const CUSTOM = "__custom";
-const REMOVE = "__remove";
 
 interface Undo {
   text: string;
@@ -58,12 +63,54 @@ export default function PermissionsPanel({
   const [busy, setBusy] = useState(false);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Filtro de dados grava só em "Salvar filtro": fechar com mudança pendente pede confirmação
-  const [filterDirty, setFilterDirty] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
-  const requestClose = () => (filterDirty ? setConfirmingClose(true) : onClose());
+  const access = useContext(AccessContext);
+  // O que esta aberto embaixo de uma linha: o nivel de acesso, o filtro ou o horario
+  const [open, setOpen] = useState<{ key: string; view: "access" | "filter" | "schedule" } | null>(null);
+  const [filter, setFilter] = useState<DataFilter | null>(null);
+  const [filterVersion, setFilterVersion] = useState(0);
 
-  useEscapeKey(requestClose, true);
+  // Com os filtros abertos, a lateral vira o painel deles, como o painel Filtros do Power BI
+  const filtering = open?.view === "filter" ? panel?.entries.find((e) => entryKey(e) === open.key) : undefined;
+  useEscapeKey(() => (filtering ? setOpen(null) : onClose()), true);
+
+  // Resumo do filtro de cada linha. Sem ele o painel funciona igual
+  useEffect(() => {
+    if (dataFilterDatasetId == null) return;
+    let cancelled = false;
+    Promise.resolve(filterApi.getDataFilter(dataFilterDatasetId))
+      .then((next) => !cancelled && next && setFilter(next))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [dataFilterDatasetId]);
+
+  function filterSummary(entry: PanelEntry): string | null {
+    if (!filter?.enabled) return null;
+    const rows = filter.values.filter((v) => (entry.subject_kind === "group" ? v.group_id : v.user_id) === entry.subject_id);
+    const parts = filter.fields.flatMap((field) => {
+      const own = rows.filter((v) => v.field_key === field.key);
+      if (own.length === 0) return [];
+      return [`${field.label}: ${own.some((v) => v.all_values) ? "todos" : own.map((v) => v.value).join(", ")}`];
+    });
+    return parts.length ? `Filtro: ${parts.join(" · ")}` : "Filtro: sem limite próprio";
+  }
+
+  function menuItem(icon: string, label: string, run: () => void, close: () => void, danger = false) {
+    return (
+      <button
+        type="button"
+        className={`kebab-menu-item kebab-menu-item-with-icon${danger ? " kebab-menu-item-danger" : ""}`}
+        onClick={() => {
+          close();
+          run();
+        }}
+      >
+        <MenuIcon name={icon} />
+        {label}
+      </button>
+    );
+  }
 
   // "Avisar por e-mail": so no relatorio e com o servidor de e-mail configurado. Vem desmarcada
   const [emailReady, setEmailReady] = useState(false);
@@ -205,10 +252,6 @@ export default function PermissionsPanel({
       setCustomOpen(customOpen === entryKey(entry) ? null : entryKey(entry));
       return;
     }
-    if (value === REMOVE) {
-      void apply(entry, { permissions: [] }, `Acesso de ${entry.name} removido.`);
-      return;
-    }
     if (value) void apply(entry, { preset: value }, `Acesso de ${entry.name} mudou.`);
   }
 
@@ -216,22 +259,48 @@ export default function PermissionsPanel({
 
   return (
     <>
-      <div className="rpt-drawer-backdrop" onClick={requestClose} aria-hidden="true" />
+      <div className="rpt-drawer-backdrop" onClick={onClose} aria-hidden="true" />
       <aside className="rpt-drawer" role="dialog" aria-modal="true" aria-label={`Gerenciar permissões ${kind === "connection" ? "da" : "do"} ${title} ${itemName}`}>
         <header>
-          <div>
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              Gerenciar permissões
-              <PermissionLevelsHelp kind={kind} />
-            </h2>
-            <div className="rpt-sub">{itemName}</div>
-          </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={requestClose} aria-label="Fechar">
+          {filtering ? (
+            <div className="pbf-title">
+              <button type="button" className="btn btn-ghost btn-sm" aria-label="Voltar" onClick={() => setOpen(null)}>
+                <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+              </button>
+              <div>
+                <h2>Filtros</h2>
+                <div className="rpt-sub">{filtering.name} · {itemName}</div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                Gerenciar permissões
+                <PermissionLevelsHelp kind={kind} />
+              </h2>
+              <div className="rpt-sub">{itemName}</div>
+            </div>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Fechar">
             <span className="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </header>
 
-        <div className="rpt-drawer-body">
+        {filtering && dataFilterDatasetId != null && (
+          <div className="rpt-drawer-body">
+            <SubjectFilterEditor
+              key={entryKey(filtering)}
+              datasetId={dataFilterDatasetId}
+              subject={{ kind: filtering.subject_kind, id: filtering.subject_id, name: filtering.name }}
+              onSaved={(next) => {
+                setFilter(next);
+                setFilterVersion((v) => v + 1);
+                onChanged?.();
+              }}
+            />
+          </div>
+        )}
+        <div className="rpt-drawer-body" hidden={!!filtering}>
           {note}
           <div className="rpt-suggest">
             <input
@@ -256,6 +325,12 @@ export default function PermissionsPanel({
                 }
               }}
             />
+            {emailReady && query.trim() && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, margin: "8px 0", cursor: "pointer" }}>
+                <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+                Avisar por e-mail quem for adicionado (grupos não recebem)
+              </label>
+            )}
             {options.length > 0 && (
               <div className="rpt-suggest-list" role="listbox">
                 {options.map((option, index) => (
@@ -270,13 +345,6 @@ export default function PermissionsPanel({
               </div>
             )}
           </div>
-
-          {emailReady && (
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, margin: "8px 0", cursor: "pointer" }}>
-              <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-              Avisar por e-mail quem for adicionado (grupos não recebem)
-            </label>
-          )}
 
           {undo && (
             <div className="rpt-undo" role="status">
@@ -319,28 +387,54 @@ export default function PermissionsPanel({
             <div role="list" aria-label="Quem tem acesso">
               {panel.entries.map((entry) => (
                 <div key={entryKey(entry)} role="listitem">
-                  <div className="rpt-entry">
+                  <div className="rpt-entry rpt-entry-menu">
                     <Avatar name={entry.name} picture={entry.picture_url} group={entry.subject_kind === "group"} />
                     <div style={{ minWidth: 0 }}>
                       <div className="rpt-entry-name">{entry.name}</div>
                       <div className="rpt-entry-origin">{entry.email ? `${entry.email} · ` : entry.subject_kind === "group" ? "Grupo · " : ""}{originText(entry)}</div>
+                      <div className="rpt-entry-origin">
+                        Acesso: {panel.presets.find((p) => p.key === entry.preset)?.label ?? "Personalizado"}
+                      </div>
+                      {filterSummary(entry) && <div className="rpt-entry-origin">{filterSummary(entry)}</div>}
                     </div>
-                    <select
-                      className="input"
-                      style={{ width: "100%" }}
-                      aria-label={`Acesso de ${entry.name}`}
-                      value={entry.preset && entry.preset !== "personalizado" ? entry.preset : "personalizado"}
-                      disabled={busy}
-                      onChange={(e) => onSelect(entry, e.target.value)}
-                    >
-                      {entry.preset === "personalizado" && <option value="personalizado" disabled>Personalizado</option>}
-                      {panel.presets.map((preset) => (
-                        <option key={preset.key} value={preset.key}>{preset.label}</option>
-                      ))}
-                      <option value={CUSTOM}>Personalizar…</option>
-                      <option value={REMOVE}>Remover acesso</option>
-                    </select>
+                    <div aria-label={`Opções de ${entry.name}`} role="group">
+                      <KebabMenu floating>
+                        {(close) => (
+                          <>
+                            {menuItem("edit", "Alterar acesso", () => setOpen({ key: entryKey(entry), view: "access" }), close)}
+                            {dataFilterDatasetId != null && menuItem("filter_alt", "Filtro de dados", () => setOpen({ key: entryKey(entry), view: "filter" }), close)}
+                            {kind === "report" && access?.can("membros.horario") &&
+                              menuItem("schedule", "Horário de acesso", () => setOpen({ key: entryKey(entry), view: "schedule" }), close)}
+                            {menuItem("delete", "Remover acesso", () => void apply(entry, { permissions: [] }, `Acesso de ${entry.name} removido.`), close, true)}
+                          </>
+                        )}
+                      </KebabMenu>
+                    </div>
                   </div>
+                  {open?.key === entryKey(entry) && open.view !== "filter" && (
+                    <div className="rpt-entry-inline">
+                      {open.view === "access" ? (
+                        <select
+                          className="input"
+                          aria-label={`Acesso de ${entry.name}`}
+                          value={entry.preset && entry.preset !== "personalizado" ? entry.preset : "personalizado"}
+                          disabled={busy}
+                          onChange={(e) => onSelect(entry, e.target.value)}
+                        >
+                          {entry.preset === "personalizado" && <option value="personalizado" disabled>Personalizado</option>}
+                          {panel.presets.map((preset) => (
+                            <option key={preset.key} value={preset.key}>{preset.label}</option>
+                          ))}
+                          <option value={CUSTOM}>Personalizar…</option>
+                        </select>
+                      ) : (
+                        <ScheduleEditor kind={entry.subject_kind} id={entry.subject_id} reportId={itemId} />
+                      )}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setOpen(null); setCustomOpen(null); }}>
+                        Recolher
+                      </button>
+                    </div>
+                  )}
                   {customOpen === entryKey(entry) && (
                     <PermissionChecklist
                       ariaLabel={`Itens de ${entry.name}`}
@@ -356,20 +450,19 @@ export default function PermissionsPanel({
           )}
 
           {panel && kind === "report" && <ReportScheduleSection reportId={itemId} />}
-          {panel && dataFilterDatasetId != null && (
-            <DataFilterSection datasetId={dataFilterDatasetId} onDirtyChange={setFilterDirty} onSaved={() => onChanged?.()} />
+          {panel && dataFilterDatasetId != null && filter?.enabled && (
+            <DataFilterSection
+              datasetId={dataFilterDatasetId}
+              version={filterVersion}
+              listed={panel.entries.map(entryKey)}
+              onSaved={(next) => {
+                setFilter(next);
+                onChanged?.();
+              }}
+            />
           )}
         </div>
       </aside>
-      {confirmingClose && (
-        <ConfirmDialog
-          title="Fechar sem salvar"
-          message="Há mudanças não salvas no Filtro de dados. Se fechar agora, o que está gravado continua valendo."
-          confirmLabel="Fechar sem salvar"
-          onConfirm={onClose}
-          onCancel={() => setConfirmingClose(false)}
-        />
-      )}
     </>
   );
 }

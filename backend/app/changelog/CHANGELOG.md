@@ -12,6 +12,31 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.69.0 - 2026-12-30 - Três pontinhos em Gerenciar acesso e filtro sem digitar
+
+### Gerenciar acesso com três pontinhos
+
+- Cada grupo ou pessoa tem um menu próprio: Alterar acesso, Filtro de dados, Horário de acesso e Remover acesso.
+- Novo: horário de acesso de um grupo ou de uma pessoa em um relatório só.
+
+![Os três pontinhos de um grupo em Gerenciar acesso (dados fictícios)](img/acesso-tres-pontinhos.jpg)
+
+### Mudança de regra no filtro de dados
+
+- **Quem não foi configurado agora vê tudo.** Antes, na 1.68, ficava sem abrir o relatório. O filtro limita só os grupos e pessoas configurados. Se você já usa o filtro, confira a lista antes de atualizar.
+
+### Menos coisa na tela
+
+- A caixa "Avisar por e-mail" só aparece enquanto você está adicionando alguém.
+
+### Filtro de dados sem digitar
+
+- Os filtros que existem nas páginas do relatório aparecem em cartões, como no painel Filtros do Power BI: é só abrir e marcar, e já aplica.
+- A lista de valores fica guardada no portal, porque depois de publicada a função o Power BI não deixa mais consultar o modelo. Valor novo pode ser acrescentado.
+- O DAX já sai com os nomes reais de tabela e coluna, um por tabela.
+
+![Filtro de dados de uma pessoa (dados fictícios)](img/filtro-por-grupo-ou-pessoa.jpg)
+
 ## 1.68.1 - 2026-12-30 - Aviso de relatório sem acesso
 
 Quando o relatório não abre por falta de acesso (por exemplo, sem valor no Filtro de dados), a tela mostra só o motivo. A dica de conferir a conexão com o Power BI agora aparece apenas nos outros erros.

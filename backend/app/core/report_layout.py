@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from app.core import powerbi
 
@@ -226,4 +226,98 @@ def get_visual_offsets(connection, pbi_workspace_id: str, pbi_report_id: str) ->
 def invalidate_connection(connection_id: int) -> None:
     for key in [k for k in _cache if k[0] == connection_id]:
         _cache.pop(key, None)
+    for key in [k for k in _slicer_cache if k[0] == connection_id]:
+        _slicer_cache.pop(key, None)
     _fabric_tokens.pop(connection_id, None)
+
+
+# Segmentadores (filtros que aparecem nas paginas): as colunas deles sao as opcoes do Filtro de dados
+
+_slicer_cache: dict[tuple, tuple[datetime, Optional[list["Slicer"]]]] = {}
+
+
+class Slicer(NamedTuple):
+    table: str
+    column: str
+    page: str
+
+
+def _is_slicer(visual_type) -> bool:
+    return "slicer" in str(visual_type or "").lower()
+
+
+def _column_of(field: dict, aliases: dict[str, str]) -> Optional[tuple[str, str]]:
+    """(tabela, coluna) de um campo da definicao: coluna simples ou nivel de hierarquia. Medida nao filtra."""
+    node, name_key = field.get("Column"), "Property"
+    if not node:
+        node, name_key = field.get("HierarchyLevel"), "Level"
+    if not isinstance(node, dict):
+        return None
+    expression = node.get("Expression") or {}
+    if "Hierarchy" in expression:
+        expression = (expression["Hierarchy"] or {}).get("Expression") or {}
+    source = expression.get("SourceRef") or {}
+    table = source.get("Entity") or aliases.get(source.get("Source") or "")
+    column = node.get(name_key)
+    return (str(table), str(column)) if table and column else None
+
+
+def parse_slicers(parts: list[dict]) -> list[Slicer]:
+    """As colunas dos segmentadores de cada pagina, nos formatos PBIR e legado."""
+    found: dict[Slicer, None] = {}
+    pages: dict[str, str] = {}  # pasta da pagina -> nome que aparece na tela
+    for part in parts:
+        segments = (part.get("path") or "").replace("\\", "/").split("/")
+        if len(segments) == 4 and segments[:2] == ["definition", "pages"] and segments[3] == "page.json":
+            data = _json_part(part) or {}
+            pages[segments[2]] = str(data.get("displayName") or data.get("name") or segments[2])
+
+    for part in parts:
+        path = (part.get("path") or "").replace("\\", "/")
+        segments = path.split("/")
+        if len(segments) == 6 and segments[:2] == ["definition", "pages"] and segments[5] == "visual.json":
+            visual = (_json_part(part) or {}).get("visual") or {}
+            if not _is_slicer(visual.get("visualType")):
+                continue
+            for role in ((visual.get("query") or {}).get("queryState") or {}).values():
+                for projection in (role or {}).get("projections") or []:
+                    column = _column_of(projection.get("field") or {}, {})
+                    if column:
+                        found[Slicer(*column, pages.get(segments[2], segments[2]))] = None
+        elif path == "report.json":
+            for section in (_json_part(part) or {}).get("sections") or []:
+                page = str(section.get("displayName") or section.get("name") or "")
+                for container in section.get("visualContainers") or []:
+                    try:
+                        single = json.loads(container.get("config") or "{}").get("singleVisual") or {}
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    if not _is_slicer(single.get("visualType")):
+                        continue
+                    query = single.get("prototypeQuery") or {}
+                    aliases = {f.get("Name"): f.get("Entity") for f in query.get("From") or []}
+                    for select in query.get("Select") or []:
+                        column = _column_of(select, aliases)
+                        if column:
+                            found[Slicer(*column, page)] = None
+    return list(found)
+
+
+def get_slicers(connection, pbi_workspace_id: str, pbi_report_id: str) -> Optional[list[Slicer]]:
+    """Os segmentadores do relatorio, ou None quando nao da para ler a definicao. Nunca levanta erro."""
+    powerbi.prune_expired(_slicer_cache)
+    key = (connection.id, pbi_workspace_id, pbi_report_id)
+    cached = _slicer_cache.get(key)
+    if cached:
+        return cached[1]
+    try:
+        parts = fetch_definition_parts(connection, pbi_workspace_id, pbi_report_id)
+        result = parse_slicers(parts) if parts else None
+    except powerbi.PowerBIError as exc:
+        logger.info("Segmentadores indisponiveis no Fabric: %s", exc)
+        result = None
+    except Exception:  # melhor esforco: sem eles a tela mostra as colunas do modelo
+        logger.exception("Falha ao ler os segmentadores do relatorio")
+        result = None
+    _slicer_cache[key] = (datetime.now(timezone.utc) + (_CACHE_OK if result is not None else _CACHE_FAIL), result)
+    return result

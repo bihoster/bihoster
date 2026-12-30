@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Panel, PanelEntry } from "../../api/accessPanel";
 import PermissionsPanel from "./PermissionsPanel";
@@ -20,13 +20,13 @@ vi.mock("../../api/accessPanel", () => ({
   searchSubjects: mocks.searchSubjects,
 }));
 vi.mock("./DataFilterSection", () => ({
-  default: ({ datasetId, onDirtyChange }: { datasetId: number; onDirtyChange?: (dirty: boolean) => void }) => (
-    <div data-testid="filtro">
-      {datasetId}
-      <button type="button" onClick={() => onDirtyChange?.(true)}>mexer no filtro</button>
-    </div>
-  ),
+  default: ({ datasetId }: { datasetId: number }) => <div data-testid="filtro">{datasetId}</div>,
 }));
+vi.mock("./SubjectFilterEditor", () => ({
+  default: ({ subject }: { subject: { name: string } }) => <div data-testid="filtro-da-linha">{subject.name}</div>,
+}));
+// filtro ligado: a parte do Power BI aparece no fim do painel
+vi.mock("../../api/dataFilter", () => ({ getDataFilter: () => Promise.resolve({ enabled: true, fields: [], values: [] }) }));
 vi.mock("../../context/ToastContext", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
 
 function entry(parts: Partial<PanelEntry> = {}): PanelEntry {
@@ -62,6 +62,12 @@ async function abrir(entries: PanelEntry[], onChanged = vi.fn()) {
   return onChanged;
 }
 
+function menu(nome: string, item: string) {
+  const opcoes = screen.getByRole("group", { name: `Opções de ${nome}` });
+  fireEvent.click(within(opcoes).getByRole("button", { name: "Mais opções" }));
+  fireEvent.click(within(opcoes).getByRole("button", { name: new RegExp(item) }));
+}
+
 beforeEach(() => {
   Object.values(mocks).forEach((fn) => fn.mockReset());
   mocks.putSubject.mockResolvedValue({ permissions: [], preset: null });
@@ -78,8 +84,9 @@ describe("PermissionsPanel", () => {
     expect(screen.getByText("Ana Souza")).toBeTruthy();
     expect(screen.getByText(/ana@example.com · Direto/)).toBeTruthy();
     expect(screen.getByText(/Grupo · Direto/)).toBeTruthy();
+    expect(screen.getAllByText("Acesso: Ver")).toHaveLength(2);
+    menu("Ana Souza", "Alterar acesso");
     expect((screen.getByLabelText("Acesso de Ana Souza") as HTMLSelectElement).value).toBe("ver");
-    expect((screen.getByLabelText("Acesso de Diretoria") as HTMLSelectElement).value).toBe("ver");
     expect(screen.queryByRole("option", { name: "Pela coleção" })).toBeNull();
   });
 
@@ -93,6 +100,7 @@ describe("PermissionsPanel", () => {
   it("trocar o preset grava na hora, avisa e permite desfazer", async () => {
     const onChanged = await abrir([entry()]);
 
+    menu("Ana Souza", "Alterar acesso");
     fireEvent.change(screen.getByLabelText("Acesso de Ana Souza"), { target: { value: "exportar" } });
 
     await waitFor(() => expect(mocks.putSubject).toHaveBeenCalledWith("report", 10, "user", 5, { preset: "exportar" }));
@@ -106,7 +114,7 @@ describe("PermissionsPanel", () => {
   it("remover o acesso manda lista vazia e o desfazer devolve o que havia", async () => {
     await abrir([entry({ permissions: ["relatorio.ver", "relatorio.exportar"], preset: "exportar" })]);
 
-    fireEvent.change(screen.getByLabelText("Acesso de Ana Souza"), { target: { value: "__remove" } });
+    menu("Ana Souza", "Remover acesso");
 
     await waitFor(() => expect(mocks.putSubject).toHaveBeenCalledWith("report", 10, "user", 5, { permissions: [] }));
     fireEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
@@ -116,6 +124,7 @@ describe("PermissionsPanel", () => {
   it("Personalizar abre os itens e marcar um grava a lista nova", async () => {
     await abrir([entry()]);
 
+    menu("Ana Souza", "Alterar acesso");
     fireEvent.change(screen.getByLabelText("Acesso de Ana Souza"), { target: { value: "__custom" } });
     fireEvent.click(screen.getByLabelText("Exportar por e-mail"));
 
@@ -168,10 +177,11 @@ describe("PermissionsPanel", () => {
     mocks.inviteByEmail.mockResolvedValue({ status: "pending", notified: true });
     await abrir([]);
 
+    expect(screen.queryByRole("checkbox", { name: /Avisar por e-mail/ })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Adicionar pessoas ou grupos" }), { target: { value: "nova@example.com" } });
     const caixa = (await screen.findByRole("checkbox", { name: /Avisar por e-mail/ })) as HTMLInputElement;
     expect(caixa.checked).toBe(false);
     fireEvent.click(caixa);
-    fireEvent.change(screen.getByRole("combobox", { name: "Adicionar pessoas ou grupos" }), { target: { value: "nova@example.com" } });
     fireEvent.click(await screen.findByRole("option", { name: /Convidar nova@example.com/ }));
 
     await waitFor(() => expect(mocks.inviteByEmail).toHaveBeenCalledWith("report", 10, "nova@example.com", "ver", true));
@@ -192,6 +202,7 @@ describe("PermissionsPanel", () => {
     mocks.putSubject.mockRejectedValue({ response: { data: { detail: "Voce so pode dar o que tem" } } });
     await abrir([entry()]);
 
+    menu("Ana Souza", "Alterar acesso");
     fireEvent.change(screen.getByLabelText("Acesso de Ana Souza"), { target: { value: "exportar" } });
 
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith("Voce so pode dar o que tem", "error"));
@@ -225,7 +236,7 @@ describe("PermissionsPanel", () => {
     expect(screen.queryByTestId("filtro")).toBeNull();
 
     rerender(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={() => {}} dataFilterDatasetId={3} />);
-    expect(screen.getByTestId("filtro").textContent).toContain("3");
+    expect((await screen.findByTestId("filtro")).textContent).toContain("3");
   });
 
   it("o painel de um modelo usa o mesmo contrato", async () => {
@@ -255,26 +266,18 @@ describe("PermissionsPanel de uma conta do Power BI", () => {
   });
 });
 
-describe("PermissionsPanel com filtro de dados não salvo", () => {
-  it("Esc, fundo e o X pedem confirmação antes de fechar", async () => {
+describe("PermissionsPanel: opções de cada linha", () => {
+  it("Filtro de dados só existe com modelo configurável e abre o do grupo ou pessoa", async () => {
     mocks.getPanel.mockResolvedValue(panel([entry()]));
-    const onClose = vi.fn();
-    const { container } = render(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={onClose} dataFilterDatasetId={3} />);
-    fireEvent.click(await screen.findByRole("button", { name: "mexer no filtro" }));
+    const { rerender } = render(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={() => {}} />);
+    await screen.findByText("Ana Souza");
+    fireEvent.click(screen.getByRole("button", { name: "Mais opções" }));
+    expect(screen.queryByRole("button", { name: /Filtro de dados/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mais opções" }));
 
-    for (const fechar of [
-      () => fireEvent.keyDown(document, { key: "Escape" }),
-      () => fireEvent.click(container.querySelector(".rpt-drawer-backdrop") as Element),
-      () => fireEvent.click(screen.getByRole("button", { name: "Fechar" })),
-    ]) {
-      fechar();
-      expect(screen.getByText(/Há mudanças não salvas no Filtro de dados/)).toBeTruthy();
-      expect(onClose).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    }
-    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
-    fireEvent.click(screen.getByRole("button", { name: "Fechar sem salvar" }));
+    rerender(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={() => {}} dataFilterDatasetId={3} />);
+    menu("Ana Souza", "Filtro de dados");
 
-    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByTestId("filtro-da-linha").textContent).toBe("Ana Souza");
   });
 });

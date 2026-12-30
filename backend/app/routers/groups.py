@@ -13,6 +13,7 @@ from app.core.workspace_deps import (
     get_or_create_default_group,
 )
 from app.core.access_pending import drop_if_no_invite
+from app.models.report_schedule import ReportSubjectScheduleRange
 from app.models.access_grant import AccessGrant
 from app.models.access_schedule import AccessScheduleRange
 from app.models.group_permission import GroupPermission
@@ -96,6 +97,7 @@ def delete_group(
     db.query(ConnectionGrant).filter(ConnectionGrant.group_id == group_id).delete()
     db.query(ServiceGrant).filter(ServiceGrant.group_id == group_id).delete()
     db.query(AccessScheduleRange).filter(AccessScheduleRange.group_id == group_id).delete()
+    db.query(ReportSubjectScheduleRange).filter(ReportSubjectScheduleRange.group_id == group_id).delete(synchronize_session=False)
     db.query(GroupMember).filter(GroupMember.group_id == group_id).delete()
     invited_emails = {row.email for row in db.query(GroupInvite.email).filter(GroupInvite.group_id == group_id).all()}
     db.query(GroupInvite).filter(GroupInvite.group_id == group_id).delete()

@@ -12,18 +12,36 @@ from app.core import access_schedule
 from app.core.access_schedule import Decision, describe, next_open, ranges_allow
 from app.core.audit_filters import system_tz
 from app.models.access_extension import STATUS_APPROVED, AccessExtensionRequest
-from app.models.report_schedule import ReportScheduleRange
+from app.models.report_schedule import ReportScheduleRange, ReportSubjectScheduleRange
 from app.models.user import User
+from app.models.workspace import GroupMember
 
 REPORT_OUTSIDE_HOURS_CODE = "report_outside_hours"
 # Os itens que abrem o conteudo do relatorio: o horario vale para eles
 GATED_KEYS = frozenset({"relatorio.ver", "relatorio.exportar"})
 
 
+def _subject_rows(db: Session, user_id: int, report_id: int) -> list[ReportSubjectScheduleRange]:
+    """As faixas da pessoa neste relatorio; sem faixas proprias, a soma das faixas dos grupos dela nele."""
+    base = db.query(ReportSubjectScheduleRange).filter(ReportSubjectScheduleRange.report_id == report_id)
+    own = base.filter(ReportSubjectScheduleRange.user_id == user_id).all()
+    if own:
+        return own
+    my_groups = db.query(GroupMember.group_id).filter(GroupMember.user_id == user_id)
+    return base.filter(ReportSubjectScheduleRange.group_id.in_(my_groups)).all()
+
+
 def evaluate_report_schedule(db: Session, user: User, report_id: int, now=None) -> Decision:
-    """Diz se a pessoa pode abrir o relatorio agora. Sem faixa nenhuma e uma consulta barata (indice por relatorio)."""
-    rows = db.query(ReportScheduleRange).filter(ReportScheduleRange.report_id == report_id).all()
-    if not rows:
+    """Diz se a pessoa pode abrir o relatorio agora. O horario do relatorio e o dela (ou dos grupos) nele precisam permitir."""
+    limits = [
+        rows
+        for rows in (
+            db.query(ReportScheduleRange).filter(ReportScheduleRange.report_id == report_id).all(),
+            _subject_rows(db, user.id, report_id),
+        )
+        if rows
+    ]
+    if not limits:
         return Decision(allowed=True)
     # Import aqui dentro: workspace_deps carrega o auth, que carrega os modulos de horario (import circular)
     from app.core.workspace_deps import is_platform_admin
@@ -33,7 +51,8 @@ def evaluate_report_schedule(db: Session, user: User, report_id: int, now=None) 
     tz, tz_name = system_tz(db)
     instant = now or access_schedule.now_utc()
     local_now = instant.astimezone(tz)
-    if ranges_allow(rows, local_now):
+    closed = [rows for rows in limits if not ranges_allow(rows, local_now)]
+    if not closed:
         return Decision(allowed=True)
     release = (
         db.query(AccessExtensionRequest.id)
@@ -46,6 +65,7 @@ def evaluate_report_schedule(db: Session, user: User, report_id: int, now=None) 
     )
     if release:
         return Decision(allowed=True)
+    rows = closed[0]
     return Decision(allowed=False, next_open=next_open(rows, local_now), windows=describe(rows), timezone_name=tz_name)
 
 

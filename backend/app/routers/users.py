@@ -13,6 +13,7 @@ from app.core.access_deps import require_global_permission
 from app.core.access_guard import check_can_touch_account
 from app.core.rate_limit import limiter
 from app.core.workspace_deps import is_platform_admin
+from app.models.report_schedule import ReportSubjectScheduleRange
 from app.models.access_grant import AccessGrant
 from app.models.access_extension import AccessExtensionRequest
 from app.models.access_schedule import AccessScheduleRange
@@ -287,6 +288,7 @@ def delete_user(
     db.query(ServiceGrant).filter(ServiceGrant.user_id == user_id).delete(synchronize_session=False)
     gateway.delete_for_user(db, user_id)
     db.query(AccessScheduleRange).filter(AccessScheduleRange.user_id == user_id).delete(synchronize_session=False)
+    db.query(ReportSubjectScheduleRange).filter(ReportSubjectScheduleRange.user_id == user_id).delete(synchronize_session=False)
     db.query(AccessExtensionRequest).filter(AccessExtensionRequest.user_id == user_id).delete(synchronize_session=False)
     db.query(AccessExtensionRequest).filter(AccessExtensionRequest.decided_by_id == user_id).update(
         {"decided_by_id": None}, synchronize_session=False

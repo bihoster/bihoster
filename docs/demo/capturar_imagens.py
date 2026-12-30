@@ -347,7 +347,9 @@ def shot_home_manage_access(page):
     _open_first_report_menu(page)
     page.locator(".kebab-menu-item", has_text="Gerenciar acesso").first.evaluate("el => el.click()")
     page.wait_for_selector(".rpt-entry")
-    page.locator(".rpt-entry select").first.select_option(label="Personalizar…")
+    page.locator(".rpt-entry").first.get_by_role("button", name="Mais opções").click()
+    page.get_by_role("button", name="Alterar acesso").click()
+    page.locator(".rpt-entry-inline select").first.select_option(label="Personalizar…")
     page.wait_for_selector(".rpt-custom-section")
     page.locator(".rpt-help-trigger").hover()
     page.wait_for_timeout(1200)
@@ -690,11 +692,42 @@ def shot_data_filter(page):
     page.locator(".report-icon-card", has_text=seed_extra.FILTER_REPORT).first.get_by_role("button", name="Mais opções").click()
     page.wait_for_timeout(500)
     page.locator(".kebab-menu-item", has_text="Gerenciar acesso").first.evaluate("el => el.click()")
-    summary = page.locator(".rpt-schedule > summary", has_text="Filtro de dados")
+    summary = page.locator(".rpt-schedule > summary", has_text="Filtro de dados no Power BI")
     summary.click()
-    page.wait_for_selector(".df-blocked")
+    page.locator(".df-steps").wait_for()
     summary.evaluate("el => el.scrollIntoView()")
     page.wait_for_timeout(800)
+
+
+def _open_filter_panel(page):
+    import seed_extra
+
+    seed_extra.seed_data_filter()
+    page.goto(WEB + "/")
+    page.wait_for_selector(".report-icon-card")
+    page.wait_for_timeout(1500)
+    page.locator(".report-icon-card", has_text=seed_extra.FILTER_REPORT).first.get_by_role("button", name="Mais opções").click()
+    page.wait_for_timeout(500)
+    page.locator(".kebab-menu-item", has_text="Gerenciar acesso").first.evaluate("el => el.click()")
+    page.wait_for_selector(".rpt-entry")
+    page.wait_for_timeout(800)
+
+
+def shot_access_menu(page):
+    """Os tres pontinhos de um grupo ou pessoa em Gerenciar acesso."""
+    _open_filter_panel(page)
+    page.locator(".rpt-entry").first.get_by_role("button", name="Mais opções").click()
+    page.wait_for_timeout(500)
+
+
+def shot_subject_filter(page):
+    """O filtro de dados de uma pessoa, no proprio painel lateral."""
+    _open_filter_panel(page)
+    page.locator(".rpt-entry", has_text="Ana Souza").get_by_role("button", name="Mais opções").click()
+    page.get_by_role("button", name="Filtro de dados").click()
+    page.locator(".pbf-head", has_text="Empresa").first.click()
+    page.get_by_role("checkbox", name="Selecionar tudo").wait_for()
+    page.wait_for_timeout(600)
 
 
 def shot_report_denied(page):
@@ -702,6 +735,17 @@ def shot_report_denied(page):
     import seed_extra
 
     seed_extra.seed_data_filter()
+    # O modelo deixa de exigir identidade (funcao nao publicada): o relatorio nao abre e a tela explica
+    import os
+    import sqlite3
+    import tempfile
+    from pathlib import Path
+
+    demo = Path(os.environ.get("DEMO_DIR") or Path(tempfile.gettempdir()) / "bihoster-demo")
+    connection = sqlite3.connect(demo / "demo.db")
+    connection.execute("UPDATE pbi_datasets SET is_effective_identity_required = 0 WHERE is_effective_identity_required = 1")
+    connection.commit()
+    connection.close()
     page.goto(WEB + "/")
     page.wait_for_selector(".report-icon-card")
     page.wait_for_timeout(1500)
@@ -712,6 +756,8 @@ def shot_report_denied(page):
 
 # (nome do arquivo, versao, largura e altura da tela, funcao que chega na tela)
 SHOTS = [
+    ("acesso-tres-pontinhos", "1.69.0", (1280, 800), shot_access_menu),
+    ("filtro-por-grupo-ou-pessoa", "1.69.0", (1280, 800), shot_subject_filter),
     ("pastas-na-colecao", "1.49.0", (1280, 720), shot_folders),
     ("conta-power-bi", "1.52.0", (1280, 940), shot_power_bi_account),
     ("permissoes-da-conta", "1.52.0", (1280, 940), shot_account_permissions),

@@ -3,6 +3,9 @@ import { api } from "./client";
 export interface FilterField {
   key: string;
   label: string;
+  /** Tabela e coluna do modelo (campos antigos não têm) */
+  table?: string | null;
+  column?: string | null;
 }
 
 export interface FilterFieldInfo extends FilterField {
@@ -29,6 +32,8 @@ export interface DataFilter {
   enabled: boolean;
   role_name: string | null;
   fields: FilterFieldInfo[];
+  /** Um DAX por tabela, com os campos dela ligados por && */
+  table_dax?: { table: string; dax: string }[];
   values: FilterValue[];
   requires_identity: boolean | null;
   reports_count: number;
@@ -69,4 +74,41 @@ export async function deleteDataFilter(datasetId: number): Promise<void> {
 export async function listBlockedPeople(datasetId: number): Promise<BlockedPerson[]> {
   const { data } = await api.get(`/catalog/datasets/${datasetId}/data-filter/blocked`);
   return data;
+}
+
+export interface FilterColumn {
+  table: string;
+  column: string;
+  /** Quantos valores a lista guardada tem (nulo = ainda não carregada) */
+  saved: number | null;
+  /** Páginas do relatório com um segmentador (filtro na tela) desta coluna */
+  slicer_pages?: string[];
+}
+
+export interface ColumnValues {
+  values: string[];
+  truncated: boolean;
+  message: string | null;
+}
+
+export async function listColumns(datasetId: number): Promise<{ columns: FilterColumn[]; message: string | null; slicers_read?: boolean }> {
+  const { data } = await api.get(`/catalog/datasets/${datasetId}/data-filter/columns`);
+  return data;
+}
+
+export async function columnValues(
+  datasetId: number,
+  input: { table: string; column: string; reload?: boolean; add?: string },
+): Promise<ColumnValues> {
+  const { data } = await api.post(`/catalog/datasets/${datasetId}/data-filter/values`, input);
+  return data;
+}
+
+/** A configuração gravada no formato de gravar de novo */
+export function toInput(filter: DataFilter): DataFilterInput {
+  return {
+    role_name: filter.role_name ?? "",
+    fields: filter.fields.map(({ key, label, table, column }) => ({ key, label, ...(table && column ? { table, column } : {}) })),
+    values: filter.values.map(({ group_id, user_id, field_key, value, all_values }) => ({ group_id, user_id, field_key, value, all_values })),
+  };
 }

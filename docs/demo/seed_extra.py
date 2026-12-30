@@ -147,7 +147,7 @@ def seed_data_filter():
 
     body = {
         "role_name": "Filtro do portal",
-        "fields": [{"key": "empresa", "label": "Empresa"}],
+        "fields": [{"key": "empresa", "label": "Empresa", "table": "Empresas", "column": "Empresa"}],
         "values": [
             value(None, group=groups["Diretoria"]),
             value("Empresa Alfa", group=groups["Comercial"]),
@@ -156,6 +156,9 @@ def seed_data_filter():
     }
     status, data = call("PUT", f"/catalog/datasets/{dataset_id}/data-filter", body)
     must(status, "filtro de dados", data)
+    # A lista de valores e guardada antes de o modelo passar a exigir identidade, como no uso de verdade
+    status, data = call("POST", f"/catalog/datasets/{dataset_id}/data-filter/values", {"table": "Empresas", "column": "Empresa"})
+    must(status, "lista de valores do filtro", data)
 
     # O Power BI de mentira diz que nenhum modelo exige identidade; este passa a exigir, como um modelo com a funcao
     demo_dir = Path(os.environ.get("DEMO_DIR") or Path(tempfile.gettempdir()) / "bihoster-demo")

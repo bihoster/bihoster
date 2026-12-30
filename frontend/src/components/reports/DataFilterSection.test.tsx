@@ -1,240 +1,164 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataFilter } from "../../api/dataFilter";
-import DataFilterSection, { keyFromLabel } from "./DataFilterSection";
+import { keyFromLabel } from "../../utils/filterKey";
+import DataFilterSection from "./DataFilterSection";
+import SubjectFilterEditor from "./SubjectFilterEditor";
 
 const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  save: vi.fn(),
+  del: vi.fn(),
+  blocked: vi.fn(),
+  columns: vi.fn(),
+  values: vi.fn(),
   showToast: vi.fn(),
-  getDataFilter: vi.fn(),
-  saveDataFilter: vi.fn(),
-  deleteDataFilter: vi.fn(),
-  listBlockedPeople: vi.fn(),
-  listGroups: vi.fn(),
-  listUsers: vi.fn(),
-  copyText: vi.fn(),
 }));
 
+vi.mock("../../api/dataFilter", async (original) => ({
+  ...(await original<typeof import("../../api/dataFilter")>()),
+  getDataFilter: mocks.get,
+  saveDataFilter: mocks.save,
+  deleteDataFilter: mocks.del,
+  listBlockedPeople: mocks.blocked,
+  listColumns: mocks.columns,
+  columnValues: mocks.values,
+}));
+vi.mock("../../api/groups", () => ({ listGroups: vi.fn().mockResolvedValue([{ id: 7, name: "Diretoria" }]) }));
+vi.mock("../../api/users", () => ({ listUsers: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../context/ToastContext", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
-vi.mock("../../api/dataFilter", () => ({
-  getDataFilter: mocks.getDataFilter,
-  saveDataFilter: mocks.saveDataFilter,
-  deleteDataFilter: mocks.deleteDataFilter,
-  listBlockedPeople: mocks.listBlockedPeople,
-}));
-vi.mock("../../api/groups", () => ({ listGroups: mocks.listGroups }));
-vi.mock("../../api/users", () => ({ listUsers: mocks.listUsers }));
-vi.mock("../../utils/clipboard", () => ({ copyText: mocks.copyText }));
 
-function filter(parts: Partial<DataFilter> = {}): DataFilter {
+const ANA = { kind: "user" as const, id: 5, name: "Ana" };
+
+function filtro(parts: Partial<DataFilter> = {}): DataFilter {
   return {
-    dataset_id: 3, name: "Modelo 1", enabled: false, role_name: null, fields: [], values: [], requires_identity: true,
-    reports_count: 2, has_role_mapping: false, configured_on_dataset_id: null, ...parts,
+    dataset_id: 3, name: "Modelo", enabled: true, role_name: "Comercial",
+    fields: [{ key: "nome", label: "Nome", table: "Empresa", column: "Nome", dax: "DAX" }],
+    table_dax: [{ table: "Empresa", dax: "DAX DA TABELA" }],
+    values: [{ group_id: 7, user_id: null, subject_name: "Diretoria", subject_email: null, field_key: "nome", value: "Beta", all_values: false }],
+    requires_identity: true, reports_count: 2, has_role_mapping: false, configured_on_dataset_id: null, ...parts,
   };
 }
 
-const ligado = () =>
-  filter({
-    enabled: true,
-    role_name: "Filtro do portal",
-    fields: [{ key: "empresa", label: "Empresa", dax: "VAR d = CUSTOMDATA()" }],
-    values: [{ group_id: 7, user_id: null, subject_name: "Comercial", subject_email: null, field_key: "empresa", value: "Alfa", all_values: false }],
-  });
-
 beforeEach(() => {
   Object.values(mocks).forEach((fn) => fn.mockReset());
-  mocks.getDataFilter.mockResolvedValue(filter());
-  mocks.saveDataFilter.mockResolvedValue(ligado());
-  mocks.deleteDataFilter.mockResolvedValue(undefined);
-  mocks.listBlockedPeople.mockResolvedValue([]);
-  mocks.listGroups.mockResolvedValue([{ id: 7, name: "Comercial", is_default: false, is_admin_group: false }]);
-  mocks.listUsers.mockResolvedValue([{ id: 5, name: "Ana", email: "ana@example.com", groups: [], last_login: null, is_blocked: false }]);
-  mocks.copyText.mockResolvedValue(undefined);
+  mocks.get.mockResolvedValue(filtro());
+  mocks.save.mockImplementation(async () => filtro());
+  mocks.blocked.mockResolvedValue([]);
+  mocks.columns.mockResolvedValue({ columns: [{ table: "Empresa", column: "Nome", saved: 2 }, { table: "Local", column: "UF", saved: null }], message: null });
+  mocks.values.mockResolvedValue({ values: ["Alfa", "Beta"], truncated: false, message: null });
 });
 
-async function abrir(props: { onDirtyChange?: (dirty: boolean) => void } = {}) {
-  render(<DataFilterSection datasetId={3} {...props} />);
-  const details = screen.getByText("Filtro de dados").closest("details") as HTMLDetailsElement;
-  details.open = true;
-  fireEvent(details, new Event("toggle"));
-  await screen.findByText(/Confira com um usuário de teste antes de usar com dados reais\./);
+const COLUNAS = [
+  { table: "Empresa", column: "Nome", saved: 2, slicer_pages: ["Resumo"] },
+  { table: "Local", column: "UF", saved: null, slicer_pages: [] },
+];
+
+async function abrirCartao(nome: string) {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${nome}é`) }));
+  await screen.findByRole("checkbox", { name: "Selecionar tudo" });
 }
 
-const digitar = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const clicar = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+describe("SubjectFilterEditor", () => {
+  beforeEach(() => mocks.columns.mockResolvedValue({ columns: COLUNAS, message: null, slicers_read: true }));
+  const tela = () => render(<SubjectFilterEditor datasetId={3} subject={ANA} onSaved={() => {}} />);
 
-describe("DataFilterSection", () => {
-  it("fechada nao consulta nada", () => {
-    render(<DataFilterSection datasetId={3} />);
+  it("marcar um valor já aplica, sem mexer nos dos outros", async () => {
+    tela();
+    await abrirCartao("Nome");
 
-    expect(mocks.getDataFilter).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Alfa" }));
+
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save).toHaveBeenCalledWith(3, {
+      role_name: "Comercial",
+      fields: [{ key: "nome", label: "Nome", table: "Empresa", column: "Nome" }],
+      values: [
+        { group_id: 7, user_id: null, field_key: "nome", value: "Beta", all_values: false },
+        { group_id: null, user_id: 5, field_key: "nome", value: "Alfa", all_values: false },
+      ],
+    });
   });
 
-  it("sugere a chave sem acento e comecando por letra", () => {
-    expect(keyFromLabel("Região de Saúde")).toBe("regiao_de_saude");
-    expect(keyFromLabel("2 Empresa ")).toBe("empresa");
+  it("o primeiro filtro do modelo pede um sim antes e depois mostra o código", async () => {
+    mocks.get.mockResolvedValue(filtro({ enabled: false, role_name: null, fields: [], values: [], table_dax: [] }));
+    tela();
+    await abrirCartao("Nome");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Alfa" }));
+    expect(screen.getByText(/ficam bloqueados até você criar a função/)).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(await screen.findByRole("button", { name: /Copiar código da tabela/ })).toBeTruthy();
+    expect(mocks.save.mock.calls[0][1]).toMatchObject({ role_name: "Filtro do portal", fields: [{ key: "nome", table: "Empresa", column: "Nome" }] });
   });
 
-  it("ativa, avisa o alcance e grava funcao, campo e valor", async () => {
-    await abrir();
+  it("desfazer não grava nada", async () => {
+    mocks.get.mockResolvedValue(filtro({ enabled: false, fields: [], values: [] }));
+    tela();
+    await abrirCartao("Nome");
 
-    expect(screen.getByRole("note").textContent).toMatch(/todos os 2 relatórios/);
-    clicar("Ativar filtro de dados");
-    digitar("Nome da função no modelo", " Filtro do portal ");
-    digitar("Nome do campo", "Empresa");
-    clicar("Adicionar campo");
-    digitar("Grupo ou pessoa", "g:7");
-    digitar("Valor", " Alfa ");
-    clicar("Adicionar valor");
-    clicar("Salvar filtro");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Alfa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
 
-    await waitFor(() =>
-      expect(mocks.saveDataFilter).toHaveBeenCalledWith(3, {
-        role_name: "Filtro do portal",
-        fields: [{ key: "empresa", label: "Empresa" }],
-        values: [{ group_id: 7, user_id: null, field_key: "empresa", value: "Alfa", all_values: false }],
-      }),
-    );
-    expect(await screen.findByLabelText("DAX do campo Empresa")).toBeTruthy();
-    expect(mocks.showToast).toHaveBeenCalledWith("Filtro de dados salvo.");
+    expect((screen.getByRole("checkbox", { name: "Alfa" }) as HTMLInputElement).checked).toBe(false);
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("recusa |, * e valor vazio, e todos os valores substitui os soltos", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    await abrir();
-    digitar("Grupo ou pessoa", "g:7");
+  it("os filtros das páginas já aparecem e as outras colunas ficam a um clique", async () => {
+    tela();
+    await screen.findByRole("button", { name: /^Nomeé/ });
+    expect(screen.queryByRole("button", { name: /^UFé/ })).toBeNull();
 
-    for (const ruim of ["", "a|b", "*"]) {
-      digitar("Valor", ruim);
-      clicar("Adicionar valor");
-      expect(screen.getByRole("alert").textContent).toMatch(/valor/i);
-    }
-    fireEvent.click(screen.getByLabelText("Todos os valores"));
-    clicar("Adicionar valor");
-    clicar("Salvar filtro");
+    fireEvent.click(screen.getByRole("button", { name: /Outras colunas do modelo/ }));
 
-    await waitFor(() => expect(mocks.saveDataFilter).toHaveBeenCalled());
-    expect(mocks.saveDataFilter.mock.calls[0][1].values).toEqual([{ group_id: 7, user_id: null, field_key: "empresa", value: null, all_values: true }]);
+    expect(screen.getByRole("button", { name: /^UFé \(Tudo\)/ })).toBeTruthy();
   });
 
-  it("copia o DAX e mostra quem ficaria sem abrir", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    mocks.listBlockedPeople.mockResolvedValue([{ user_id: 5, name: "Ana", email: "ana@example.com", reason: "Sem valor para Empresa." }]);
-    await abrir();
+  it("a borracha limpa o filtro da pessoa", async () => {
+    mocks.get.mockResolvedValue(filtro({ values: [{ group_id: null, user_id: 5, subject_name: "Ana", subject_email: null, field_key: "nome", value: "Beta", all_values: false }] }));
+    tela();
 
-    expect(await screen.findByText("Sem valor para Empresa.")).toBeTruthy();
-    clicar("Copiar o DAX de Empresa");
-    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith("VAR d = CUSTOMDATA()"));
-  });
+    fireEvent.click(await screen.findByRole("button", { name: "Limpar o filtro Nome" }));
 
-  it("falha ao conferir os bloqueados nao diz que todos abrem", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    mocks.listBlockedPeople.mockRejectedValue(new Error("x"));
-    await abrir();
-
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Não foi possível conferir/);
-    expect(screen.queryByText(/conseguem abrir/)).toBeNull();
-  });
-
-  it("desativar pede confirmacao", async () => {
-    mocks.getDataFilter.mockResolvedValueOnce(ligado()).mockResolvedValue(filter());
-    await abrir();
-
-    clicar("Desativar filtro");
-    expect(mocks.deleteDataFilter).not.toHaveBeenCalled();
-    clicar("Confirmar desativação");
-
-    expect(await screen.findByRole("button", { name: "Ativar filtro de dados" })).toBeTruthy();
-    expect(mocks.deleteDataFilter).toHaveBeenCalledWith(3);
-  });
-
-  it("com funcoes mapeadas ou filtro em outro cadastro nao deixa ativar", async () => {
-    mocks.getDataFilter.mockResolvedValue(filter({ has_role_mapping: true }));
-    await abrir();
-
-    expect(screen.getByText(/os dois não podem ser usados juntos/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ativar filtro de dados" })).toBeNull();
-  });
-
-  it("erro ao ler mostra o aviso e nenhum formulario", async () => {
-    mocks.getDataFilter.mockRejectedValue({ response: { data: { detail: "Sem permissao" } } });
-    render(<DataFilterSection datasetId={3} />);
-    const details = screen.getByText("Filtro de dados").closest("details") as HTMLDetailsElement;
-    details.open = true;
-    fireEvent(details, new Event("toggle"));
-
-    expect((await screen.findByRole("alert")).textContent).toBe("Sem permissao");
-    expect(screen.queryByRole("button")).toBeNull();
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][1].values).toEqual([]);
   });
 });
 
-describe("DataFilterSection: erros de uso que liberam demais", () => {
-  it("diz que os valores se somam e como juntar dois campos na mesma tabela", async () => {
-    const dois = ligado();
-    dois.fields.push({ key: "unidade", label: "Unidade", dax: "VAR d = CUSTOMDATA()" });
-    mocks.getDataFilter.mockResolvedValue(dois);
-    await abrir();
+describe("DataFilterSection", () => {
+  async function abrir() {
+    const { container } = render(<DataFilterSection datasetId={3} />);
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    await screen.findByText("Publique o relatório.");
+    return within(details);
+  }
 
-    expect(screen.getByText(/se somam; um valor de pessoa não restringe o que o grupo já libera/)).toBeTruthy();
-    expect(screen.getByText(/combinados com && \(E\), nunca com \|\| entre campos/)).toBeTruthy();
-    expect(screen.getByLabelText("Exemplo de dois campos na mesma tabela").textContent).toMatch(/\)\)\s+&& \(CONTAINSSTRINGEXACT\(d, "\|unidade:\*\|"\)/);
+  it("mostra os passos do Power BI e só quem não está na lista de cima", async () => {
+    const painel = await abrir();
+
+    expect(painel.getByRole("button", { name: "Copiar o código de Empresa" })).toBeTruthy();
+    expect(painel.getByText("Grupo Diretoria")).toBeTruthy();
+    expect(painel.getByText("Nome: Beta")).toBeTruthy();
   });
 
-  it("todos os valores para o grupo padrao pede confirmacao", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    mocks.listGroups.mockResolvedValue([{ id: 1, name: "Todos os usuários", is_default: true, is_admin_group: false }]);
-    await abrir();
-    digitar("Grupo ou pessoa", "g:1");
-    fireEvent.click(screen.getByLabelText("Todos os valores"));
-    clicar("Adicionar valor");
+  it("desativar pede confirmação", async () => {
+    mocks.del.mockResolvedValue(undefined);
+    const painel = await abrir();
 
-    expect(screen.queryByText("Grupo Todos os usuários")).toBeNull();
-    clicar("Não liberar");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    clicar("Adicionar valor");
-    clicar("Liberar para todos");
+    fireEvent.click(painel.getByRole("button", { name: "Desativar o filtro" }));
+    expect(mocks.del).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Desativar" }));
 
-    expect(screen.getByText("Grupo Todos os usuários")).toBeTruthy();
+    await waitFor(() => expect(mocks.del).toHaveBeenCalledWith(3));
   });
+});
 
-  it("remover um valor avisa que nao foi salvo e conta como pendencia", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    const onDirtyChange = vi.fn();
-    await abrir({ onDirtyChange });
-    expect(screen.queryByText(/Há mudanças não salvas/)).toBeNull();
-
-    clicar("Remover Alfa de Comercial em Empresa");
-
-    expect(screen.getByText(/Há mudanças não salvas/)).toBeTruthy();
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-  });
-
-  it("valor ou campo preenchido e nao adicionado impede salvar", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    await abrir();
-
-    digitar("Valor", "Beta");
-    clicar("Salvar filtro");
-    expect(screen.getByRole("alert").textContent).toMatch(/valor preenchido e não adicionado/);
-
-    digitar("Valor", "");
-    digitar("Nome do campo", "Unidade");
-    clicar("Salvar filtro");
-    expect(screen.getByRole("alert").textContent).toMatch(/campo preenchido e não adicionado/);
-    expect(mocks.saveDataFilter).not.toHaveBeenCalled();
-  });
-
-  it("remover um campo salvo lembra de tirar o DAX do modelo, mesmo depois de salvar", async () => {
-    mocks.getDataFilter.mockResolvedValue(ligado());
-    mocks.saveDataFilter.mockResolvedValue(filter({ enabled: true, role_name: "Filtro do portal", thumbnails_removed: 1 }));
-    await abrir();
-
-    clicar("Remover o campo Empresa");
-    expect(screen.getByText(/Tire também o DAX dele da função no modelo/)).toBeTruthy();
-    digitar("Nome do campo", "Região");
-    clicar("Adicionar campo");
-    clicar("Salvar filtro");
-
-    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(expect.stringMatching(/miniaturas antigas/)));
-    expect(screen.getByText(/Tire também o DAX dele da função no modelo/)).toBeTruthy();
+describe("keyFromLabel", () => {
+  it("tira acento e junta com _", () => {
+    expect(keyFromLabel("Região de Venda")).toBe("regiao_de_venda");
   });
 });

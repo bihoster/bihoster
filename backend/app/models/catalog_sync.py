@@ -102,3 +102,18 @@ class DatasetFilterValue(Base):
     # Nulo quando all_values
     value = Column(String, nullable=True)
     all_values = Column(Boolean, nullable=False, default=False)
+
+
+class DatasetFilterColumn(Base):
+    """Lista guardada dos valores de uma coluna do modelo, para as listas suspensas do filtro de dados. Guardada porque,
+    depois que a funcao e publicada, o Power BI nao deixa o portal consultar o modelo. Tabela nova."""
+
+    __tablename__ = "dataset_filter_columns"
+    __table_args__ = (UniqueConstraint("dataset_id", "table_name", "column_name", name="uq_dataset_filter_column"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    dataset_id = Column(Integer, ForeignKey("pbi_datasets.id", ondelete="CASCADE"), nullable=False, index=True)
+    table_name = Column(String, nullable=False)
+    column_name = Column(String, nullable=False)
+    # JSON: lista de textos
+    values_json = Column(Text, nullable=False)

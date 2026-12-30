@@ -8,7 +8,6 @@ import type { Group } from "../api/groups";
 import * as usersApi from "../api/users";
 import type { UserDirectoryEntry } from "../api/users";
 import { useToast } from "../context/ToastContext";
-import ConfirmDialog from "./ConfirmDialog";
 import Modal from "./Modal";
 import DataFilterSection from "./reports/DataFilterSection";
 
@@ -130,11 +129,6 @@ export default function DatasetSecurityModal({
     }
   }
 
-  // A seção do filtro grava em botão próprio: sair desta janela com mudança pendente nela pede confirmação
-  const [filterDirty, setFilterDirty] = useState(false);
-  const [pendingExit, setPendingExit] = useState<"close" | "save" | null>(null);
-  const requestClose = () => (filterDirty ? setPendingExit("close") : onClose());
-
   async function save() {
     setSaving(true);
     setError(null);
@@ -154,8 +148,7 @@ export default function DatasetSecurityModal({
   }
 
   return (
-    <>
-    <Modal title={`Segurança: ${datasetName}`} onClose={requestClose} wide>
+    <Modal title={`Segurança: ${datasetName}`} onClose={onClose} wide>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
           Escolha que <strong>função</strong> do Power BI cada grupo e cada pessoa recebe neste modelo. A função precisa existir no modelo
@@ -265,7 +258,6 @@ export default function DatasetSecurityModal({
         {loaded && (
           <DataFilterSection
             datasetId={datasetId}
-            onDirtyChange={setFilterDirty}
             onSaved={(next) => {
               setFiltered(next.enabled || next.configured_on_dataset_id != null);
               onSaved?.();
@@ -279,29 +271,14 @@ export default function DatasetSecurityModal({
           </p>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => (filterDirty ? setPendingExit("save") : void save())} disabled={saving || loading || !loaded || (filtered && rows.length > 0)}>
+          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => void save()} disabled={saving || loading || !loaded || (filtered && rows.length > 0)}>
             {saving ? "Salvando..." : "Salvar"}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={requestClose}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancelar
           </button>
         </div>
       </div>
     </Modal>
-    {pendingExit && (
-      <ConfirmDialog
-        title="Filtro de dados não salvo"
-        message="Há mudanças não salvas no Filtro de dados. Elas serão perdidas, e o que está gravado continua valendo."
-        confirmLabel="Descartar mudanças"
-        onConfirm={() => {
-          const exit = pendingExit;
-          setPendingExit(null);
-          if (exit === "close") onClose();
-          else void save();
-        }}
-        onCancel={() => setPendingExit(null)}
-      />
-    )}
-    </>
   );
 }

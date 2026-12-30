@@ -21,10 +21,10 @@ vi.mock("../api/datasetSecurity", () => ({
 }));
 vi.mock("../api/dataFilter", () => ({ getDataFilter: mocks.getDataFilter }));
 vi.mock("./reports/DataFilterSection", () => ({
-  default: ({ datasetId, onDirtyChange }: { datasetId: number; onDirtyChange?: (dirty: boolean) => void }) => (
+  default: ({ datasetId, onSaved }: { datasetId: number; onSaved?: (next: any) => void }) => (
     <div data-testid="filtro">
       {datasetId}
-      <button type="button" onClick={() => onDirtyChange?.(true)}>mexer no filtro</button>
+      <button type="button" onClick={() => onSaved?.({ enabled: true, configured_on_dataset_id: null })}>ligar o filtro</button>
     </div>
   ),
 }));
@@ -209,16 +209,8 @@ describe("DatasetSecurityModal", () => {
     expect(screen.queryByLabelText("Função")).toBeNull();
   });
 
-  it("tem a seção Filtro de dados e não descarta mudança pendente sem confirmar", async () => {
-    const { onClose } = await abrir();
+  it("tem a seção Filtro de dados", async () => {
+    await abrir();
     expect(screen.getByTestId("filtro").textContent).toContain("3");
-    fireEvent.click(screen.getByRole("button", { name: "mexer no filtro" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(mocks.saveDatasetSecurity).not.toHaveBeenCalled();
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancelar" }).at(-1) as HTMLElement);
-    fireEvent.keyDown(document, { key: "Escape" });
-
-    expect(onClose).not.toHaveBeenCalled();
   });
 });

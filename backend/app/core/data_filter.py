@@ -3,9 +3,10 @@ os le com CUSTOMDATA().
 
 Formato: `|campo:valor|campo:valor|`; "todos os valores" de um campo = `|campo:*|`.
 
-Regras (todas de falha fechada):
-- Os valores de uma pessoa sao a soma dos grupos dela com os dela. Todo campo configurado precisa de ao menos um valor,
-  inclusive para o administrador.
+Regras:
+- Os valores de uma pessoa sao a soma dos grupos dela com os dela. Sem nenhum valor num campo, nem dela nem de grupo,
+  ela ve tudo daquele campo (decisao de 2026-12-30: o filtro limita so quem foi configurado).
+- O resto e falha fechada: configuracao invalida, valor invalido ou modelo sem exigencia de identidade negam.
 - Acima de MAX_CUSTOM_DATA caracteres o relatorio nao abre: nunca truncar.
 - O filtro vale pelo id do modelo no Power BI (GUID), em qualquer conta ou workspace em que um relatorio o cite.
 - Exclusivo com o mapeamento de funcoes (dataset_role_grants): as funcoes do Power BI somam e abririam mais."""
@@ -54,6 +55,14 @@ def clean_label(value: str) -> str:
     if not label or len(label) > MAX_LABEL_LENGTH or _has_control(label):
         raise ValueError("Rotulo de campo invalido")
     return label
+
+
+def clean_label_long(value: str) -> str:
+    """Nome de tabela ou coluna do modelo."""
+    text = value or ""
+    if not text.strip() or len(text) > MAX_VALUE_LENGTH or _has_control(text):
+        raise ValueError("Nome de tabela ou coluna invalido")
+    return text
 
 
 def clean_value(value: str) -> str:
@@ -141,7 +150,12 @@ def thumbnail_blocked(db: Session, connection, report: Report) -> bool:
 
 def fields_of(settings: DatasetFilterSettings) -> list[dict]:
     try:
-        fields = [{"key": clean_key(f["key"]), "label": str(f["label"])} for f in json.loads(settings.fields_json)]
+        fields = []
+        for f in json.loads(settings.fields_json):
+            field = {"key": clean_key(f["key"]), "label": str(f["label"])}
+            if f.get("table") and f.get("column"):
+                field["table"], field["column"] = str(f["table"]), str(f["column"])
+            fields.append(field)
     except (ValueError, TypeError, KeyError, AttributeError):
         fields = []
     if not fields:
@@ -150,15 +164,13 @@ def fields_of(settings: DatasetFilterSettings) -> list[dict]:
 
 
 def build_custom_data(fields: list[dict], rows: list[DatasetFilterValue]) -> str:
-    """O customData a partir das linhas (dos grupos da pessoa e dela). Levanta DataFilterError se algum campo ficar sem valor,
-    se houver valor invalido no banco ou se passar do limite."""
+    """O customData a partir das linhas (dos grupos da pessoa e dela). Campo sem linha nenhuma sai liberado. Levanta
+    DataFilterError se houver valor invalido no banco ou se passar do limite."""
     parts: list[str] = []
     for field in fields:
         key = field["key"]
         mine = [row for row in rows if row.field_key == key]
-        if not mine:
-            raise DataFilterError(f"Falta valor liberado para o campo {field['label']} no Filtro de dados. Peça a quem cuida dos acessos.")
-        if any(row.all_values for row in mine):
+        if not mine or any(row.all_values for row in mine):
             parts.append(f"{key}:{ALL_VALUES}")
             continue
         try:
@@ -188,11 +200,29 @@ def custom_data_for_user(db: Session, user_id: int, settings: DatasetFilterSetti
     return build_custom_data(fields_of(settings), rows)
 
 
-def suggested_dax(key: str) -> str:
-    """O DAX da funcao para a tabela filtrada por este campo. CONTAINSSTRINGEXACT sempre: CONTAINSSTRING trata * e ? como
-    curinga e liberaria tudo. O nome da tabela e da coluna e um exemplo, que quem cuida do modelo troca."""
-    table = key[0].upper() + key[1:]
-    return (
-        "VAR d = CUSTOMDATA()\n"
-        f'RETURN CONTAINSSTRINGEXACT(d, "|{key}:*|") || CONTAINSSTRINGEXACT(d, "|{key}:" & {table}[Nome] & "|")'
-    )
+def dax_table(name: str) -> str:
+    return "'" + name.replace("'", "''") + "'"
+
+
+def dax_column(table: str, column: str) -> str:
+    return dax_table(table) + "[" + column.replace("]", "]]") + "]"
+
+
+def _condition(key: str, reference: str) -> str:
+    """CONTAINSSTRINGEXACT sempre: CONTAINSSTRING trata * e ? como curinga e liberaria tudo."""
+    return f'CONTAINSSTRINGEXACT(d, "|{key}:*|") || CONTAINSSTRINGEXACT(d, "|{key}:" & {reference} & "|")'
+
+
+def suggested_dax(key: str, table: str | None = None, column: str | None = None) -> str:
+    """O DAX da funcao para a tabela filtrada por este campo. Sem tabela e coluna (campo antigo), o nome e um exemplo."""
+    reference = dax_column(table, column) if table and column else f"{key[0].upper() + key[1:]}[Nome]"
+    return f"VAR d = CUSTOMDATA()\nRETURN {_condition(key, reference)}"
+
+
+def table_dax(fields: list[dict]) -> list[dict]:
+    """Um DAX por tabela do modelo: campos da mesma tabela entram juntos, ligados por && (o || fica so dentro do campo)."""
+    by_table: dict[str, list[str]] = {}
+    for field in fields:
+        if field.get("table") and field.get("column"):
+            by_table.setdefault(field["table"], []).append("(" + _condition(field["key"], dax_column(field["table"], field["column"])) + ")")
+    return [{"table": table, "dax": "VAR d = CUSTOMDATA()\nRETURN\n    " + "\n    && ".join(parts)} for table, parts in by_table.items()]
