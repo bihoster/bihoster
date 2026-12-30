@@ -561,6 +561,8 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
     },
   }));
   const [error, setError] = useState<string | null>(null);
+  // Recusa de acesso (403) nao e falha de conexao: a dica sobre o Power BI so confundiria
+  const [denied, setDenied] = useState(false);
   const [loading, setLoading] = useState(true);
   // Barra de abas propria: so existe quando mais de uma aba foi escolhida pro relatorio
   const [tabs, setTabs] = useState<PageTab[]>([]);
@@ -581,6 +583,7 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
     pageGuardUntilRef.current = 0;
     let renewTimer: ReturnType<typeof setTimeout> | null = null;
     setError(null);
+    setDenied(false);
     setLoading(true);
 
     // A TV busca a configuracao pelo token dela; a pessoa logada, pelo caminho normal da colecao
@@ -739,6 +742,7 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
       .catch((err) => {
         if (cancelled) return;
         timer.finish(true);
+        setDenied(err?.response?.status === 403);
         setError(extractErrorMessage(err) || "Não foi possível carregar o relatorio do Power BI.");
       })
       .finally(() => {
@@ -783,12 +787,14 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
   if (error) {
     return (
       <div className="embed-error">
-        <p className="embed-error-title">Não foi possível exibir o relatorio</p>
+        <p className="embed-error-title">Não foi possível exibir o relatório</p>
         <p className="embed-error-message">{error}</p>
-        <p className="embed-error-hint">
-          Verifique a conexao com o Power BI em Administração {`>`} Geral, e as configuracoes do
-          locatario do Power BI (embedding, entidades de servico).
-        </p>
+        {!denied && (
+          <p className="embed-error-hint">
+            Verifique a conexão com o Power BI em Administração {`>`} Geral, e as configurações do
+            locatário do Power BI (embedding, entidades de serviço).
+          </p>
+        )}
       </div>
     );
   }

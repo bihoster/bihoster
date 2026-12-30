@@ -12,6 +12,12 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.68.1 - 2026-12-30 - Aviso de relatório sem acesso
+
+Quando o relatório não abre por falta de acesso (por exemplo, sem valor no Filtro de dados), a tela mostra só o motivo. A dica de conferir a conexão com o Power BI agora aparece apenas nos outros erros.
+
+![Relatório sem acesso mostrando só o motivo (dados fictícios)](img/relatorio-sem-acesso.jpg)
+
 ## 1.68.0 - 2026-12-30 - Filtro de dados por grupo e pessoa
 
 Um mesmo relatório pode mostrar dados diferentes para cada grupo ou pessoa, sem precisar de cópias. Em **Gerenciar acesso**, a seção **Filtro de dados** define quais valores (por exemplo, empresas) cada um enxerga. Quem aplica o filtro é o Power BI, então a pessoa não consegue removê-lo na tela.

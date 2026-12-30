@@ -80,8 +80,17 @@ describe("ReportEmbed", () => {
     getEmbedConfig.mockRejectedValue(new Error("502"));
     render(<ReportEmbed reportId={34} />);
 
-    expect(await screen.findByText("Não foi possível exibir o relatorio")).toBeTruthy();
+    expect(await screen.findByText("Não foi possível exibir o relatório")).toBeTruthy();
+    expect(screen.getByText(/Verifique a conexão com o Power BI/)).toBeTruthy();
     expect(mocks.service.embed).not.toHaveBeenCalled();
+  });
+
+  it("acesso recusado mostra o motivo, sem a dica sobre a conexao", async () => {
+    getEmbedConfig.mockRejectedValue(Object.assign(new Error("403"), { response: { status: 403, data: { detail: "Falta valor liberado." } } }));
+    render(<ReportEmbed reportId={34} />);
+
+    expect(await screen.findByText("Falta valor liberado.")).toBeTruthy();
+    expect(screen.queryByText(/Verifique a conexão com o Power BI/)).toBeNull();
   });
 
   it("libera o container no servico compartilhado ao sair da tela", async () => {

@@ -697,6 +697,19 @@ def shot_data_filter(page):
     page.wait_for_timeout(800)
 
 
+def shot_report_denied(page):
+    """Relatorio que a pessoa nao pode abrir: so o motivo, sem a dica sobre a conexao."""
+    import seed_extra
+
+    seed_extra.seed_data_filter()
+    page.goto(WEB + "/")
+    page.wait_for_selector(".report-icon-card")
+    page.wait_for_timeout(1500)
+    page.locator(".report-icon-card", has_text=seed_extra.FILTER_REPORT).first.click()
+    page.wait_for_selector(".embed-error")
+    page.wait_for_timeout(800)
+
+
 # (nome do arquivo, versao, largura e altura da tela, funcao que chega na tela)
 SHOTS = [
     ("pastas-na-colecao", "1.49.0", (1280, 720), shot_folders),
@@ -764,6 +777,7 @@ SHOTS = [
     ("membro-sem-acesso-por-colecao", "1.66.0", (1280, 900), shot_member_add),
     ("indicadores", "1.67.0", (1280, 760), shot_bookmarks),
     ("filtro-de-dados", "1.68.0", (1280, 1500), shot_data_filter),
+    ("relatorio-sem-acesso", "1.68.1", (1280, 320), shot_report_denied),
 ]
 
 
