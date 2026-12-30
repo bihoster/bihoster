@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core import data_filter
 from app.core.access_group_legacy import legacy_keys_of_group, set_legacy_keys_of_group
 from app.core.access_roles import get_group_role
 from app.core.workspace_deps import admin_group_lock
@@ -203,6 +204,8 @@ def apply_revert(db: Session, log: AuditLog, change: dict) -> None:
                 report.set_page_names(v["before"] or [])
             else:
                 setattr(report, name, v["before"])
+        # A reversao pode voltar o cadastro para um modelo com filtro de dados
+        data_filter.drop_thumbnails(db, [report])
     elif kind == ACCESS:
         raise RevertBlocked("A coleção só organiza: o acesso por coleção não vale mais")
     elif kind == GROUP_PERMISSIONS:

@@ -11,6 +11,7 @@ vi.mock("../api/tvPlayer", () => ({
   fetchItemEmbed: vi.fn(),
   fetchItemImage: vi.fn(),
   peekItemImage: vi.fn(() => null),
+  forgetItemImage: vi.fn(),
   savedTvToken: vi.fn(),
   forgetTvToken: vi.fn(),
   sendHeartbeat: vi.fn(),
@@ -669,6 +670,19 @@ describe("TvPlayer - pagina de relatorio como imagem", () => {
     await avancar(61_000);
 
     expect(screen.getByAltText("Vendas").getAttribute("src")).toBe("blob:imagem-2");
+  });
+
+  it("quando o servidor deixa de ter a imagem, a anterior sai da tela e do cache", async () => {
+    fetchItemImage.mockResolvedValue("blob:imagem-1");
+    await comItens([COMO_IMAGEM]);
+    expect(await screen.findByAltText("Vendas")).toBeTruthy();
+
+    fetchPlaylist.mockResolvedValue({ name: "Recepcao", items: [{ ...COMO_IMAGEM, image_version: null }], refresh_minutes: null });
+    await avancar(61_000);
+
+    expect(screen.queryByAltText("Vendas")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Preparando o relatório");
+    expect(vi.mocked(playerApi.forgetItemImage)).toHaveBeenCalledWith(10);
   });
 
   it("conexao encerrada ao buscar a imagem volta para a tela do codigo", async () => {

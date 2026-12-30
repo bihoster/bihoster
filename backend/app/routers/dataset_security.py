@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from app.core import dataset_security, powerbi
+from app.core import data_filter, dataset_security, powerbi
 from app.core.access_deps import require_dataset_permission
 from app.core.audit import log_action
 from app.core.database import get_db
@@ -150,6 +150,8 @@ def put_security(
         raise HTTPException(status_code=404, detail="Grupo nao encontrado")
     if user_ids and db.query(User).filter(User.id.in_(user_ids)).count() != len(user_ids):
         raise HTTPException(status_code=404, detail="Pessoa nao encontrada")
+    if unique and data_filter.settings_for_model(db, dataset.pbi_dataset_id):
+        raise HTTPException(status_code=409, detail="Este modelo usa o filtro de dados. Desative o filtro antes de mapear funções.")
 
     before = db.query(DatasetRoleGrant).filter(DatasetRoleGrant.dataset_id == dataset.id).count()
     db.query(DatasetRoleGrant).filter(DatasetRoleGrant.dataset_id == dataset.id).delete(synchronize_session=False)

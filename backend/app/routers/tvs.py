@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.core import powerbi, rls_output, tv as tv_core, tv_access, tv_images
+from app.core import data_filter, powerbi, rls_output, tv as tv_core, tv_access, tv_images
 from app.core.access_deps import require_global_permission
 from app.core.access_engine import effective_access
 from app.core.audit import log_action
@@ -307,16 +307,16 @@ def _item_out(db: Session, item: TvItem) -> ItemOut:
         sound=bool(item.sound),
         rls_role=item.rls_role,
         display_mode=tv_images.item_mode(item) if item.kind == "report_page" else None,
-        image_state=_image_state(item),
-        image_updated_at=_utc(item.image_updated_at) if _image_state(item) == "ready" else None,
+        image_state=_image_state(db, item),
+        image_updated_at=_utc(item.image_updated_at) if _image_state(db, item) == "ready" else None,
         image_error=item.image_error if tv_images.item_mode(item) == tv_images.MODE_IMAGE else None,
     )
 
 
-def _image_state(item: TvItem) -> Optional[str]:
+def _image_state(db: Session, item: TvItem) -> Optional[str]:
     if tv_images.item_mode(item) != tv_images.MODE_IMAGE:
         return None
-    if tv_images.image_path(item) is not None:
+    if tv_images.servable_image_path(db, item) is not None:
         return "ready"
     return "failed" if item.image_error else "pending"
 
@@ -519,6 +519,8 @@ def replace_items(tv_id: int, data: ItemsIn, db: Session = Depends(get_db), curr
     already = {item.report_id for item in tv.items if item.report_id}
     # (relatorio, funcao) que ja estavam na TV e quem os escolheu: manter o mesmo item nao exige que quem edita tenha a funcao
     kept_roles = {(item.report_id, item.rls_role): item.rls_role_user_id for item in tv.items if item.rls_role}
+    # Com filtro de dados os valores sao de quem escolheu: so o mesmo item (tambem a mesma pagina) continua com essa pessoa
+    kept_pages = {(item.report_id, item.page_name, item.rls_role): item.rls_role_user_id for item in tv.items if item.rls_role}
     visible = _visible_report_ids(db, current_user)
     old_images = {item.image_url for item in tv.items if item.image_url}
     # Imagens baixadas dos itens de antes: o item igual (mesmo relatorio, pagina e funcao) as leva junto, sem baixar de novo
@@ -551,10 +553,17 @@ def replace_items(tv_id: int, data: ItemsIn, db: Session = Depends(get_db), curr
                         detail=f"O relatorio {report.name} tem seguranca por linha (RLS) e nao pode passar na TV. " + rls_output.SWITCH_OFF_MESSAGE,
                     )
                 if not role:
-                    raise HTTPException(status_code=400, detail=f"Escolha a funcao de seguranca que a TV usa para o relatorio {report.name}.")
-                if (report.id, role) in kept_roles and kept_roles[(report.id, role)] is not None:
-                    builder_id = kept_roles[(report.id, role)]  # o mesmo item de antes: continua com quem o escolheu
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Falta a função de segurança do relatório {report.name}. Remova este item da programação e adicione de novo, escolhendo a função.",
+                    )
+                filtered = data_filter.has_filter(db, report)
+                kept = kept_pages.get((report.id, entry.page_name, role)) if filtered else kept_roles.get((report.id, role))
+                if kept is not None:
+                    builder_id = kept  # o mesmo item de antes: continua com quem o escolheu
                 else:
+                    if filtered and visible is not None and report.id not in visible:
+                        raise HTTPException(status_code=403, detail="Você não tem acesso ao relatório escolhido")
                     # Funcao nova: so entre as que quem monta tem (administrador tambem: a TV nunca mostra mais que o montador ve)
                     if role not in rls_output.roles_held_by(db, current_user, report):
                         raise HTTPException(status_code=403, detail=f"Voce nao tem a funcao {role} neste relatorio, entao nao pode escolhe-la para a TV.")
@@ -595,7 +604,10 @@ def replace_items(tv_id: int, data: ItemsIn, db: Session = Depends(get_db), curr
     tv_images.remove_files(old_shot_files - {r.image_file for r in rows if r.image_file})
     # Item novo no modo imagem: baixa a imagem agora, em segundo plano (a TV mostra "Preparando" ate ela chegar)
     tv_images.start_refresh_in_background(
-        [i.id for i in tv.items if tv_images.item_mode(i) == tv_images.MODE_IMAGE and not i.image_file and not i.image_error]
+        [
+            i.id for i in tv.items
+            if tv_images.item_mode(i) == tv_images.MODE_IMAGE and not i.image_error and tv_images.servable_image_path(db, i) is None
+        ]
     )
     _audit(db, current_user, "update_tv_items", tv, f"{tv.name}: {len(rows)} itens")
     return _tv_out(db, tv, level)
@@ -618,15 +630,19 @@ def item_image_preview(
     _require_level(db, current_user, tv_id, tv_access.VIEW)
     item = db.query(TvItem).filter(TvItem.id == item_id, TvItem.tv_id == tv_id).first()
     report = db.query(Report).get(item.report_id) if item is not None and item.report_id else None
-    path = tv_images.image_path(item) if item is not None and tv_images.item_mode(item) == tv_images.MODE_IMAGE else None
+    path = tv_images.servable_image_path(db, item) if item is not None and tv_images.item_mode(item) == tv_images.MODE_IMAGE else None
     if report is None or path is None:
         raise HTTPException(status_code=404, detail="Imagem nao encontrada")
     if not can_in_report(db, current_user.id, REPORT_VIEW, report):
-        raise HTTPException(status_code=403, detail="Voce nao tem acesso a este relatorio")
+        raise HTTPException(status_code=403, detail="Você não tem acesso a este relatório.")
     ensure_report_open(db, current_user, report.id)
+    # Com filtro de dados, a imagem so sai para quem tem exatamente os mesmos valores (administrador incluido)
+    mark = tv_images.file_mark(item.image_file)
+    if mark is not None and mark != tv_images.viewer_mark(db, current_user, report):
+        raise HTTPException(status_code=403, detail="Esta imagem foi feita com valores do Filtro de dados diferentes dos seus, por isso não aparece para você.")
     if item.rls_role:
         if item.rls_role not in rls_output.roles_held_by(db, current_user, report):
-            raise HTTPException(status_code=403, detail="Este item usa uma funcao de seguranca que voce nao tem")
+            raise HTTPException(status_code=403, detail="Este item usa uma função de segurança que você não tem.")
         log_action(
             db, action="rls_output_tv_preview", entity="tv", user_id=current_user.id, entity_id=str(tv_id),
             details=f"item {item.id}: funcao {item.rls_role}",
@@ -846,14 +862,14 @@ def playlist(db: Session = Depends(get_db), auth: tuple[Tv, Optional[TvDevice]] 
                 video_id=item.video_id,
                 sound=bool(item.sound),
                 display_mode=tv_images.item_mode(item) if item.kind == "report_page" else None,
-                image_version=_image_version(item),
+                image_version=_image_version(db, item),
             )
         )
     return PlaylistOut(name=tv.name, items=items, refresh_minutes=tv.refresh_minutes)
 
 
-def _image_version(item: TvItem) -> Optional[str]:
-    if tv_images.item_mode(item) != tv_images.MODE_IMAGE or tv_images.image_path(item) is None:
+def _image_version(db: Session, item: TvItem) -> Optional[str]:
+    if tv_images.item_mode(item) != tv_images.MODE_IMAGE or tv_images.servable_image_path(db, item) is None:
         return None
     updated = _utc(item.image_updated_at)
     return updated.isoformat() if updated else item.image_file
@@ -864,7 +880,7 @@ def item_image(item_id: int, db: Session = Depends(get_db), tv: Tv = Depends(_de
     """A imagem baixada da pagina de um item desta TV. Exige o token do aparelho: a imagem pode ter dado de beneficiario, por isso
     nao fica em /static."""
     item = db.query(TvItem).filter(TvItem.id == item_id, TvItem.tv_id == tv.id).first()
-    path = tv_images.image_path(item) if item is not None and tv_images.item_mode(item) == tv_images.MODE_IMAGE else None
+    path = tv_images.servable_image_path(db, item) if item is not None and tv_images.item_mode(item) == tv_images.MODE_IMAGE else None
     if path is None:
         raise HTTPException(status_code=404, detail="Imagem nao encontrada")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, no-store"})
@@ -883,6 +899,9 @@ def item_embed(item_id: int, db: Session = Depends(get_db), tv: Tv = Depends(_de
     # O token leva essa funcao e um nome neutro (nunca o e-mail de ninguem), e a funcao faz parte da chave do cache.
     if item.rls_role:
         return _rls_item_embed(db, tv, item, report)
+    # Item de antes do filtro (sem funcao escolhida): nada sai, nem o token compartilhado em cache
+    if data_filter.has_filter(db, report):
+        raise HTTPException(status_code=403, detail="Relatório com filtro de dados: remova este item da programação e adicione de novo.")
     cached = embed_router._cached_embed_config(workspace_id, report.id, 0)
     if cached:
         return cached
@@ -904,13 +923,19 @@ def _rls_item_embed(db: Session, tv: Tv, item: TvItem, report: Report) -> EmbedC
     builder = db.get(UserModel, item.rls_role_user_id) if item.rls_role_user_id else None
     if builder is None or item.rls_role not in rls_output.roles_held_by(db, builder, report):
         raise HTTPException(status_code=403, detail="Quem escolheu a funcao deste item nao a tem mais: o item nao passa na TV.")
+    try:
+        filtered = tv_images.filter_identity(db, item, report)
+    except tv_images.TvImageError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    custom_data = filtered.custom_data if filtered is not None else None
     connection = embed_router._get_connection_or_error(db, report)
-    key = (report.collection_id, report.id, ("tv", item.rls_role))
+    # Os valores do filtro fazem parte da chave: TVs de pessoas com valores diferentes nao dividem o token
+    key = (report.collection_id, report.id, ("tv", item.rls_role, custom_data))
     cached = embed_router._embed_cache.get(key)
     if cached:
         return cached[1]
     config, needs_identity = embed_router._generate_embed_config(
-        connection, report.collection_id, report, dataset_security.SHARED_USERNAME, [item.rls_role]
+        connection, report.collection_id, report, dataset_security.SHARED_USERNAME, [item.rls_role], custom_data
     )
     if not needs_identity:  # o Power BI diz que nao ha mais RLS: o token comum serve, sem funcao
         return config

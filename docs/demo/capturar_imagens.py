@@ -679,6 +679,24 @@ def shot_member_add(page):
     page.wait_for_timeout(1000)
 
 
+def shot_data_filter(page):
+    """Gerenciar acesso do relatorio com a secao Filtro de dados aberta."""
+    import seed_extra
+
+    seed_extra.seed_data_filter()
+    page.goto(WEB + "/")
+    page.wait_for_selector(".report-icon-card")
+    page.wait_for_timeout(1500)
+    page.locator(".report-icon-card", has_text=seed_extra.FILTER_REPORT).first.get_by_role("button", name="Mais opções").click()
+    page.wait_for_timeout(500)
+    page.locator(".kebab-menu-item", has_text="Gerenciar acesso").first.evaluate("el => el.click()")
+    summary = page.locator(".rpt-schedule > summary", has_text="Filtro de dados")
+    summary.click()
+    page.wait_for_selector(".df-blocked")
+    summary.evaluate("el => el.scrollIntoView()")
+    page.wait_for_timeout(800)
+
+
 # (nome do arquivo, versao, largura e altura da tela, funcao que chega na tela)
 SHOTS = [
     ("pastas-na-colecao", "1.49.0", (1280, 720), shot_folders),
@@ -745,6 +763,7 @@ SHOTS = [
     ("colecao-nova-so-organiza", "1.66.0", (1280, 760), shot_collection_new),
     ("membro-sem-acesso-por-colecao", "1.66.0", (1280, 900), shot_member_add),
     ("indicadores", "1.67.0", (1280, 760), shot_bookmarks),
+    ("filtro-de-dados", "1.68.0", (1280, 1500), shot_data_filter),
 ]
 
 

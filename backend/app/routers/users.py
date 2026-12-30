@@ -17,7 +17,7 @@ from app.models.access_grant import AccessGrant
 from app.models.access_extension import AccessExtensionRequest
 from app.models.access_schedule import AccessScheduleRange
 from app.models.audit_log import AuditLog
-from app.models.catalog_sync import DatasetRoleGrant
+from app.models.catalog_sync import DatasetFilterValue, DatasetRoleGrant
 from app.models.connection_grant import ConnectionGrant
 from app.models.dataset_grant import DatasetGrant
 from app.models.report_grant import ReportGrant
@@ -281,6 +281,7 @@ def delete_user(
     db.query(AccessGrant).filter(AccessGrant.user_id == user_id).delete(synchronize_session=False)
     db.query(ReportGrant).filter(ReportGrant.user_id == user_id).delete(synchronize_session=False)
     db.query(DatasetRoleGrant).filter(DatasetRoleGrant.user_id == user_id).delete(synchronize_session=False)
+    db.query(DatasetFilterValue).filter(DatasetFilterValue.user_id == user_id).delete(synchronize_session=False)
     db.query(DatasetGrant).filter(DatasetGrant.user_id == user_id).delete(synchronize_session=False)
     db.query(ConnectionGrant).filter(ConnectionGrant.user_id == user_id).delete(synchronize_session=False)
     db.query(ServiceGrant).filter(ServiceGrant.user_id == user_id).delete(synchronize_session=False)

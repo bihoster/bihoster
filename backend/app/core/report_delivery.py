@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from app.core import email_templates, powerbi
+from app.core import data_filter, email_templates, powerbi
 from app.core.email_sender import Attachment, EmailError, SmtpConfig, send_email
 
 logger = logging.getLogger(__name__)
@@ -321,8 +321,6 @@ def run_thumbnail_save(
                     data = zf.read(png_names[0])
 
         job.status, job.message = "saving", "Salvando miniatura..."
-        filename = f"{uuid.uuid4()}.png"
-        (upload_dir / filename).write_bytes(data)
 
         # Abre sessao propria -- a da requisicao ja fechou quando a thread chega aqui
         from app.core.database import SessionLocal
@@ -331,12 +329,26 @@ def run_thumbnail_save(
         db = SessionLocal()
         try:
             report = db.query(ReportModel).filter(ReportModel.id == report_id).first()
+            # O filtro pode ter sido ligado durante a exportacao: a imagem (sem identidade) nao e guardada
+            if report and data_filter.thumbnail_blocked(db, connection, report):
+                job.status, job.message = "error", "Relatório com filtro de dados não gera miniatura."
+                return
             if report:
+                filename = f"{uuid.uuid4()}.png"
+                (upload_dir / filename).write_bytes(data)
                 if old_thumbnail_url:
                     old_filename = old_thumbnail_url.rsplit("/", 1)[-1]
                     (upload_dir / old_filename).unlink(missing_ok=True)
                 report.thumbnail_url = f"/static/uploads/{filename}"
                 db.commit()
+                # O filtro pode ter sido ligado entre a conferencia e a gravacao
+                db.expire_all()
+                if data_filter.has_filter(db, report):
+                    (upload_dir / filename).unlink(missing_ok=True)
+                    report.thumbnail_url = None
+                    db.commit()
+                    job.status, job.message = "error", "Relatório com filtro de dados não gera miniatura."
+                    return
         finally:
             db.close()
 

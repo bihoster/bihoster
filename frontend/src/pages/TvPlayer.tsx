@@ -3,7 +3,7 @@ import { assetUrl } from "../api/client";
 import {
   connectTv,
   fetchItemEmbed,
-  fetchItemImage,
+  fetchItemImage, forgetItemImage,
   fetchPlaylist,
   forgetTvToken,
   peekItemImage,
@@ -439,7 +439,12 @@ function ReportImage({ token, item, active, onExpired }: { token: string; item: 
   const version = item.image_version ?? null;
 
   useEffect(() => {
-    if (!version) return;
+    if (!version) {
+      // O servidor deixou de ter a imagem: a que estava guardada nao pode continuar na tela
+      setUrl(null);
+      forgetItemImage(item.id);
+      return;
+    }
     let cancelled = false;
     fetchItemImage(token, item.id, version)
       .then(async (next) => {
@@ -451,6 +456,10 @@ function ReportImage({ token, item, active, onExpired }: { token: string; item: 
       })
       .catch((err: any) => {
         if (err?.response?.status === 401 && !cancelled) onExpired();
+        if ([403, 404].includes(err?.response?.status) && !cancelled) {
+          setUrl(null);
+          forgetItemImage(item.id);
+        }
         // Outra falha: segue com a imagem que ja estava na tela, ou com "Preparando"
       });
     return () => {
@@ -458,7 +467,7 @@ function ReportImage({ token, item, active, onExpired }: { token: string; item: 
     };
   }, [token, item.id, version, onExpired]);
 
-  if (!url) {
+  if (!version || !url) {
     if (!active) return null;
     return (
       <div className="tv-player-wait" role="status">

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from app.core import powerbi
+from app.core import data_filter, powerbi
 from app.core.powerbi import DaxQueryError, PowerBIError
 
 MAX_ROWS_FOR_AI = 100  # linhas que a IA recebe de volta; o resto e cortado com aviso
@@ -29,6 +29,10 @@ QUERY_SLOT_WAIT_SECONDS = 30.0
 _query_slots = threading.BoundedSemaphore(3)
 
 REASON_NO_DATASET = "Este relatorio nao tem um dataset configurado, entao o chat nao consegue consultar os dados dele."
+REASON_DATA_FILTER = (
+    "Este relatório tem filtro de dados por grupo e pessoa, que o chat não consegue respeitar. "
+    "Por segurança, ele não é consultado."
+)
 REASON_RLS = (
     "Este relatorio usa seguranca por linha (RLS), que o chat ainda nao consegue respeitar. "
     "Por seguranca, ele nao e consultado."
@@ -112,6 +116,10 @@ def check_eligibility(connection, report) -> Eligibility:
     RLS. Erro ao perguntar ao Power BI bloqueia (e nao fica em cache, para tentar de novo)."""
     if not report.pbi_dataset_id:
         return Eligibility(False, REASON_NO_DATASET)
+
+    # Antes do cache: a consulta sai com a Service Principal, sem o filtro, e leria o modelo inteiro
+    if data_filter.report_is_filtered(report):
+        return Eligibility(False, REASON_DATA_FILTER)
 
     powerbi.prune_expired(_eligibility_cache)
     key = _cache_key(connection, report)

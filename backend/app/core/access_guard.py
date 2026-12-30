@@ -16,12 +16,15 @@ from app.core import access_catalog
 from app.core.access_engine import EffectiveAccess, effective_access
 from app.core.workspace_deps import is_platform_admin
 from app.models.access_grant import AccessGrant
+from app.models.catalog_sync import DatasetFilterValue, DatasetRoleGrant
 from app.models.connection_grant import ConnectionGrant
 from app.models.dataset_grant import DatasetGrant
 from app.models.report_grant import ReportGrant
 from app.models.service import ServiceGrant
 from app.models.user import User
 from app.models.workspace import Group
+
+DATASET_SECURITY = "modelo.seguranca"
 
 # Chaves por escopo: None é o sistema todo, um número é o id da coleção
 ScopeKeys = dict[int | None, set[str]]
@@ -105,6 +108,15 @@ def check_can_put_in_group(db: Session, actor: User, group: Group) -> None:
                 missing.append(row.permission_key)
     if missing:
         raise _deny(f"O grupo {group.name} da permissoes que voce nao tem. Faltam", missing)
+    # Valores do filtro de dados e funcoes de RLS do grupo ampliam o que a pessoa ve: so quem configura a seguranca
+    # daquele modelo coloca alguem num grupo que os tem
+    for model in (DatasetFilterValue, DatasetRoleGrant):
+        for (dataset_id,) in db.query(model.dataset_id).filter(model.group_id == group.id).distinct().all():
+            if not access.has_in_dataset(DATASET_SECURITY, dataset_id):
+                raise _deny(
+                    f"O grupo {group.name} libera dados de um modelo cuja segurança você não configura. Falta",
+                    [DATASET_SECURITY],
+                )
 
 
 def check_can_touch_account(db: Session, actor: User, target_user_id: int) -> None:

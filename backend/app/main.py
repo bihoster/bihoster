@@ -37,6 +37,7 @@ from app.routers import (  # noqa: F401
     alerts,
     access_panel,
     catalog,
+    data_filter,
     dataset_security,
     workspace_catalog,
     audit,
@@ -145,6 +146,10 @@ async def powerbi_error_handler(request: Request, exc: core_powerbi.PowerBIError
     try/except em cada endpoint de routers/powerbi.py e powerbi_catalog.py."""
     return JSONResponse(status_code=502, content={"detail": str(exc)})
 
+@app.exception_handler(core_powerbi.DataFilterBlocked)
+async def data_filter_blocked_handler(request: Request, exc: core_powerbi.DataFilterBlocked):
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -238,6 +243,7 @@ app.include_router(powerbi_connections.router)
 app.include_router(catalog.router)
 app.include_router(catalog.catalog_router)
 app.include_router(dataset_security.router)
+app.include_router(data_filter.router)
 app.include_router(workspace_catalog.router)
 app.include_router(access_panel.router)
 app.include_router(report_access.router)

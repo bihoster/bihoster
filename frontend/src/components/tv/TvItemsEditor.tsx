@@ -548,7 +548,7 @@ function AddReport({ onAdd }: { onAdd: (draft: DraftItem) => void }) {
             </p>
           ) : rlsInfo.roles.length === 0 ? (
             <p className="auth-error" role="alert">
-              Este relatório tem segurança por linha (RLS) e você não tem função de segurança nele, então não pode colocá-lo na TV.
+              Este relatório tem segurança por linha (RLS) ou filtro de dados e você não tem função de segurança nele, então não pode colocá-lo na TV. Se o modelo usa o Filtro de dados, falta um valor liberado para você nele.
             </p>
           ) : (
             <label>

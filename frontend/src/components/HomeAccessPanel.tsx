@@ -22,6 +22,7 @@ export default function HomeAccessPanel({
       itemName={entry.name}
       onClose={onClose}
       onChanged={onChanged}
+      dataFilterDatasetId={entry.can_security ? entry.dataset_id : null}
       note={
         sharedWith.length > 0 && (
           <p role="note" style={{ fontSize: 13, color: "var(--color-text-muted)", marginTop: 0 }}>

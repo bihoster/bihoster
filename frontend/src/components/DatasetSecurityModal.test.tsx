@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   testDatasetRole: vi.fn(),
   listGroups: vi.fn(),
   listUsers: vi.fn(),
+  getDataFilter: vi.fn(),
 }));
 
 vi.mock("../context/ToastContext", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -17,6 +18,15 @@ vi.mock("../api/datasetSecurity", () => ({
   getDatasetSecurity: mocks.getDatasetSecurity,
   saveDatasetSecurity: mocks.saveDatasetSecurity,
   testDatasetRole: mocks.testDatasetRole,
+}));
+vi.mock("../api/dataFilter", () => ({ getDataFilter: mocks.getDataFilter }));
+vi.mock("./reports/DataFilterSection", () => ({
+  default: ({ datasetId, onDirtyChange }: { datasetId: number; onDirtyChange?: (dirty: boolean) => void }) => (
+    <div data-testid="filtro">
+      {datasetId}
+      <button type="button" onClick={() => onDirtyChange?.(true)}>mexer no filtro</button>
+    </div>
+  ),
 }));
 vi.mock("../api/groups", () => ({ listGroups: mocks.listGroups }));
 vi.mock("../api/users", () => ({ listUsers: mocks.listUsers }));
@@ -39,6 +49,7 @@ beforeEach(() => {
   Object.values(mocks).forEach((fn) => fn.mockReset());
   mocks.getDatasetSecurity.mockResolvedValue(security());
   mocks.saveDatasetSecurity.mockResolvedValue(security());
+  mocks.getDataFilter.mockResolvedValue({ enabled: false, configured_on_dataset_id: null });
   mocks.listGroups.mockResolvedValue([
     { id: 7, name: "Regional A", is_default: false, is_admin_group: false },
     { id: 8, name: "Administradores", is_default: false, is_admin_group: true },
@@ -153,6 +164,61 @@ describe("DatasetSecurityModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/Grupo nao encontrado/);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("modelo com filtro de dados nao aceita funcoes: sem campos de mapeamento", async () => {
+    mocks.getDataFilter.mockResolvedValue({ enabled: true, configured_on_dataset_id: null });
+    render(<DatasetSecurityModal datasetId={3} datasetName="Modelo 1" onClose={vi.fn()} />);
+
+    expect((await screen.findByRole("status")).textContent).toMatch(/usa o filtro de dados/);
+    expect(screen.queryByLabelText("Função")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adicionar" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("filtro em outro cadastro do mesmo modelo tambem bloqueia", async () => {
+    mocks.getDataFilter.mockResolvedValue({ enabled: false, configured_on_dataset_id: 9 });
+    render(<DatasetSecurityModal datasetId={3} datasetName="Modelo 1" onClose={vi.fn()} />);
+
+    expect((await screen.findByRole("status")).textContent).toMatch(/usa o filtro de dados/);
+    expect(screen.queryByLabelText("Função")).toBeNull();
+  });
+
+  it("com filtro e funcoes gravadas juntos so deixa salvar depois de remover todas", async () => {
+    mocks.getDataFilter.mockResolvedValue({ enabled: true, configured_on_dataset_id: null });
+    mocks.getDatasetSecurity.mockResolvedValue(
+      security({ active: true, grants: [{ group_id: 7, user_id: null, subject_name: "Regional A", subject_email: null, pbi_role: "A" }] }),
+    );
+    render(<DatasetSecurityModal datasetId={3} datasetName="Modelo 1" onClose={vi.fn()} />);
+    const salvar = () => screen.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remover" }));
+    expect(salvar().disabled).toBe(false);
+    fireEvent.click(salvar());
+
+    await waitFor(() => expect(mocks.saveDatasetSecurity).toHaveBeenCalledWith(3, { rls_shared_by_roles: null, grants: [] }));
+  });
+
+  it("sem conseguir ler o filtro nao deixa gravar", async () => {
+    mocks.getDataFilter.mockRejectedValue(new Error("fora do ar"));
+    render(<DatasetSecurityModal datasetId={3} datasetName="Modelo 1" onClose={vi.fn()} />);
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Não foi possível ler/);
+    expect((screen.getByRole("button", { name: "Salvar" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("Função")).toBeNull();
+  });
+
+  it("tem a seção Filtro de dados e não descarta mudança pendente sem confirmar", async () => {
+    const { onClose } = await abrir();
+    expect(screen.getByTestId("filtro").textContent).toContain("3");
+    fireEvent.click(screen.getByRole("button", { name: "mexer no filtro" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(mocks.saveDatasetSecurity).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancelar" }).at(-1) as HTMLElement);
+    fireEvent.keyDown(document, { key: "Escape" });
+
     expect(onClose).not.toHaveBeenCalled();
   });
 });

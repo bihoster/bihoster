@@ -12,6 +12,20 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.68.0 - 2026-12-30 - Filtro de dados por grupo e pessoa
+
+Um mesmo relatório pode mostrar dados diferentes para cada grupo ou pessoa, sem precisar de cópias. Em **Gerenciar acesso**, a seção **Filtro de dados** define quais valores (por exemplo, empresas) cada um enxerga. Quem aplica o filtro é o Power BI, então a pessoa não consegue removê-lo na tela.
+
+- **Antes de usar:** crie no Power BI Desktop uma função com o nome e o DAX que a tela mostra, publique e confira com um usuário de teste. O portal não altera o modelo.
+- **Vale para o modelo inteiro:** todos os relatórios que usam o mesmo modelo semântico.
+- **Sem valor, não abre**, nem para administrador. Os valores dos grupos e da pessoa se somam.
+- **Saídas:** exportação, e-mail, assinatura e TV levam o filtro de quem recebe. Chat de IA, resumo por IA, alertas, medidas e miniatura ficam bloqueados nesses relatórios.
+- Ligar o filtro apaga as miniaturas já geradas, porque mostravam todos os dados.
+- Colocar alguém num grupo que libera dados agora exige a permissão de segurança do modelo.
+- Sem filtro configurado, nada muda.
+
+![Seção Filtro de dados em Gerenciar acesso (dados fictícios)](img/filtro-de-dados.jpg)
+
 ## 1.67.0 - 2026-12-30 - Indicadores pessoais
 
 No relatório em tela cheia, o botão **Indicadores** guarda a visão que você montou, para voltar a ela depois.

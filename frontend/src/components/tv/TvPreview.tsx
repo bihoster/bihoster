@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { assetUrl } from "../../api/client";
+import { assetUrl, extractErrorMessage } from "../../api/client";
 import { fetchTvItemPreview, type TvDevice, type TvItem } from "../../api/tvs";
 import { formatAgo } from "../../utils/tvTime";
 import MenuIcon from "../MenuIcon";
@@ -191,13 +191,16 @@ function YoutubeCover({ videoId }: { videoId: string }) {
 /** A imagem real da pagina do relatorio. Sem acesso (ou com erro), cai no cartao e explica o motivo. */
 function ReportShot({ tvId, item }: { tvId: number; item: TvItem }) {
   const version = item.image_updated_at ?? "sem-versao";
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false });
+  const [state, setState] = useState<{ url: string | null; failed: string | null }>({ url: null, failed: null });
 
   useEffect(() => {
     let cancelled = false;
     fetchTvItemPreview(tvId, item.id, version)
-      .then((url) => !cancelled && setState({ url, failed: false }))
-      .catch(() => !cancelled && setState({ url: null, failed: true }));
+      .then((url) => !cancelled && setState({ url, failed: null }))
+      .catch(async (err) => {
+        const reason = await previewError(err);
+        if (!cancelled) setState({ url: null, failed: reason });
+      });
     return () => {
       cancelled = true;
     };
@@ -205,7 +208,19 @@ function ReportShot({ tvId, item }: { tvId: number; item: TvItem }) {
 
   // Como na TV: a imagem do relatorio ocupa a tela toda, sem faixas
   if (state.url) return <img className="tv-preview-media tv-preview-shot" src={state.url} alt={item.report_name ?? "Página do relatório"} />;
-  return <ReportCard item={item} note={state.failed ? "A imagem real só aparece para quem tem acesso a este relatório." : "Carregando a imagem..."} />;
+  return <ReportCard item={item} note={state.failed ?? "Carregando a imagem..."} />;
+}
+
+/** O motivo que o servidor deu. O pedido é de arquivo, então o corpo do erro chega como Blob. */
+async function previewError(err: unknown): Promise<string> {
+  const fallback = "A imagem real só aparece para quem tem acesso a este relatório.";
+  const data = (err as { response?: { data?: unknown } })?.response?.data;
+  if (!(data instanceof Blob)) return extractErrorMessage(err) || fallback;
+  try {
+    return extractErrorMessage({ response: { data: JSON.parse(await data.text()) } }) || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function ReportCard({ item, note }: { item: TvItem; note?: string }) {

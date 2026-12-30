@@ -121,6 +121,50 @@ def register(name: str, email: str):
     must(429, f"cadastro de {email}")
 
 
+# Filtro de dados de um modelo que nenhuma outra tela usa: modelo com filtro nao aceita alertas nem assinaturas, por
+# isso nao entra no main() e so e ligado pela captura "filtro-de-dados", que e a ultima
+FILTER_REPORT = "Resultado mensal"
+
+
+def seed_data_filter():
+    """Liga o filtro de dados do modelo de um relatorio, com empresas ficticias. O administrador da demonstracao fica sem
+    valor de proposito, para a lista de quem ficaria sem abrir ter alguem."""
+    import os
+    import sqlite3
+    import tempfile
+    from pathlib import Path
+
+    global token
+    status, data = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})
+    must(status, "login da demonstracao", data)
+    token = data["access_token"]
+    dataset_id = next(item["dataset_id"] for item in call("GET", "/home/reports")[1] if item["name"] == FILTER_REPORT)
+    groups = {group["name"]: group["id"] for group in call("GET", "/groups/")[1]}
+    people = {user["email"]: user["id"] for user in call("GET", "/users/")[1]}
+
+    def value(text, group=None, user=None):
+        return {"group_id": group, "user_id": user, "field_key": "empresa", "value": text, "all_values": text is None}
+
+    body = {
+        "role_name": "Filtro do portal",
+        "fields": [{"key": "empresa", "label": "Empresa"}],
+        "values": [
+            value(None, group=groups["Diretoria"]),
+            value("Empresa Alfa", group=groups["Comercial"]),
+            value("Empresa Beta", user=people["ana.souza@example.com"]),
+        ],
+    }
+    status, data = call("PUT", f"/catalog/datasets/{dataset_id}/data-filter", body)
+    must(status, "filtro de dados", data)
+
+    # O Power BI de mentira diz que nenhum modelo exige identidade; este passa a exigir, como um modelo com a funcao
+    demo_dir = Path(os.environ.get("DEMO_DIR") or Path(tempfile.gettempdir()) / "bihoster-demo")
+    connection = sqlite3.connect(demo_dir / "demo.db")
+    connection.execute("UPDATE pbi_datasets SET is_effective_identity_required = 1 WHERE id = ?", (dataset_id,))
+    connection.commit()
+    connection.close()
+
+
 def main():
     global token
     status, data = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})

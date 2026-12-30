@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.core import data_filter
 from app.models.catalog_sync import DatasetRoleGrant, PbiDataset
 from app.models.report import Report
 from app.models.user import User
@@ -30,15 +31,23 @@ class RlsRoleRequired(Exception):
     """O modelo tem funcoes mapeadas e a pessoa nao recebeu nenhuma."""
 
 
+class DataFilterDenied(RlsRoleRequired):
+    """O modelo tem filtro de dados e esta pessoa nao pode abrir. A mensagem e para a tela."""
+
+
 @dataclass(frozen=True)
 class EmbedIdentity:
     username: str
     roles: tuple[str, ...]
     # Token dividido entre as pessoas com o mesmo conjunto de funcoes (so em modelo marcado como "RLS so por funcao")
     shared: bool
+    # Valores do filtro de dados (ver core/data_filter.py); nulo quando o modelo usa mapeamento de funcoes
+    custom_data: str | None = None
 
     def cache_part(self, user_id: int) -> tuple:
-        """Terceiro item da chave do cache de embed. Leva as funcoes: se elas mudam, a chave muda."""
+        """Terceiro item da chave do cache de embed. Leva as funcoes e o customData: se mudam, a chave muda."""
+        if self.custom_data is not None:  # com filtro o token nunca e dividido entre pessoas
+            return ("f", user_id, self.roles, self.custom_data)
         return ("m", 0 if self.shared else user_id, self.roles)
 
 
@@ -58,7 +67,9 @@ def dataset_of_report(db: Session, report: Report) -> PbiDataset | None:
 
 
 def has_mapping(db: Session, report: Report) -> bool:
-    """O modelo do relatorio tem alguma funcao mapeada? E a unica consulta do caminho de hoje (sem mapeamento)."""
+    """O modelo do relatorio tem filtro de dados (mesmo sem nenhum valor) ou alguma funcao mapeada?"""
+    if data_filter.has_filter(db, report):
+        return True
     dataset = dataset_of_report(db, report)
     if dataset is None:
         return False
@@ -80,8 +91,18 @@ def roles_for_user(db: Session, user_id: int, dataset_id: int) -> list[str]:
 
 
 def resolve_identity(db: Session, user: User, report: Report) -> EmbedIdentity | None:
-    """A identidade do token para esta pessoa neste relatorio. None = o modelo nao tem mapeamento (vale o caminho de hoje).
-    Levanta RlsRoleRequired quando ha mapeamento e a pessoa nao tem funcao nenhuma."""
+    """A identidade do token para esta pessoa neste relatorio. None = o modelo nao tem filtro nem mapeamento (vale o caminho
+    de hoje). Levanta RlsRoleRequired quando ha mapeamento e a pessoa nao tem funcao nenhuma, e DataFilterDenied (subclasse)
+    quando ha filtro e ela nao pode abrir."""
+    filters = data_filter.settings_for_model(db, report.pbi_dataset_id)
+    if filters:
+        if len(filters) > 1 or data_filter.has_role_grants(db, report.pbi_dataset_id):
+            raise DataFilterDenied("Este modelo tem mais de uma configuração de segurança. Peça a quem cuida dos acessos para rever.")
+        try:
+            custom_data = data_filter.custom_data_for_user(db, user.id, filters[0])
+        except data_filter.DataFilterError as exc:
+            raise DataFilterDenied(str(exc)) from None
+        return EmbedIdentity(username=user.email, roles=(filters[0].role_name,), shared=False, custom_data=custom_data)
     dataset = dataset_of_report(db, report)
     if dataset is None:
         return None

@@ -24,7 +24,7 @@ from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
-from app.core import powerbi
+from app.core import data_filter, powerbi
 from app.core.audit import log_action
 from app.core.database import SessionLocal
 from app.core.root_collection import ensure_root_collection
@@ -132,6 +132,7 @@ def _sync_reports(db: Session, connection: PowerBIConnection, workspace: dict, l
             if item.get("datasetId") and row.pbi_dataset_id != item.get("datasetId") and (row.source == "sync" or not row.pbi_dataset_id):
                 row.pbi_dataset_id = item["datasetId"]
                 changed = True
+                data_filter.drop_thumbnails(db, [row])
             if row.pbi_workspace_name != workspace_name:
                 row.pbi_workspace_name = workspace_name
                 changed = True

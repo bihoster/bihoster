@@ -17,7 +17,7 @@ from app.models.access_grant import AccessGrant
 from app.models.access_schedule import AccessScheduleRange
 from app.models.group_permission import GroupPermission
 from app.models.invite import GroupInvite
-from app.models.catalog_sync import DatasetRoleGrant
+from app.models.catalog_sync import DatasetFilterValue, DatasetRoleGrant
 from app.models.connection_grant import ConnectionGrant
 from app.models.dataset_grant import DatasetGrant
 from app.models.report_grant import ReportGrant
@@ -91,6 +91,7 @@ def delete_group(
     db.query(AccessGrant).filter(AccessGrant.group_id == group_id).delete()
     db.query(ReportGrant).filter(ReportGrant.group_id == group_id).delete()
     db.query(DatasetRoleGrant).filter(DatasetRoleGrant.group_id == group_id).delete()
+    db.query(DatasetFilterValue).filter(DatasetFilterValue.group_id == group_id).delete()
     db.query(DatasetGrant).filter(DatasetGrant.group_id == group_id).delete()
     db.query(ConnectionGrant).filter(ConnectionGrant.group_id == group_id).delete()
     db.query(ServiceGrant).filter(ServiceGrant.group_id == group_id).delete()

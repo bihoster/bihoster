@@ -5,9 +5,9 @@ from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from app.core import dataset_security, powerbi, report_layout, report_stats
+from app.core import data_filter, database, dataset_security, powerbi, report_layout, report_stats
 from app.core.audit import log_view_once
 from app.core.database import get_db
 from app.core.report_lookup import find_report
@@ -118,14 +118,49 @@ def _get_report_static(connection: PowerBIConnection, workspace_id: int, report:
     cache_key = (report.collection_id, report.id)  # chave do relatorio, nao da coleção do caminho (v1.54.0)
     cached = _report_static_cache.get(cache_key)
     if cached:
-        return cached[1]
+        return _deny_filter_without_identity(report, cached[1])
 
     details = powerbi.get_report_details(connection, report.pbi_workspace_id, report.pbi_report_id)
     needs_identity = bool(report.pbi_dataset_id) and powerbi.dataset_requires_effective_identity(
         connection, report.pbi_workspace_id, report.pbi_dataset_id
     )
-    static = {"embed_url": details["embedUrl"], "needs_identity": needs_identity}
+    static = {"embed_url": details["embedUrl"], "needs_identity": needs_identity, "dataset_id": details.get("datasetId")}
     _report_static_cache[cache_key] = (datetime.now(timezone.utc) + _REPORT_STATIC_CACHE_TTL, static)
+    return _deny_filter_without_identity(report, static)
+
+
+def _has_data_filter(report: Report) -> bool:
+    return data_filter.report_is_filtered(report)
+
+
+def _points_to_other_filtered_model(report: Report, actual: Optional[str]) -> bool:
+    """O Power BI diz que o relatorio usa um modelo diferente do cadastrado, e esse modelo tem filtro de dados."""
+    if not actual or actual.lower() == (report.pbi_dataset_id or "").strip().lower():
+        return False
+    db = object_session(report)
+    own = db is None
+    db = db or database.SessionLocal()
+    try:
+        return bool(data_filter.settings_for_model(db, actual))
+    finally:
+        if own:
+            db.close()
+
+
+def _deny_filter_without_identity(report: Report, static: dict) -> dict:
+    """Modelo com filtro de dados que o Power BI diz nao exigir identidade: NEGA (diferente do mapeamento de funcoes), senao
+    a pessoa veria tudo. Conferido tambem quando vem do cache, porque o filtro pode ter sido ligado depois."""
+    if _points_to_other_filtered_model(report, static.get("dataset_id")):
+        raise powerbi.DataFilterBlocked(
+            "O cadastro deste relatório aponta um modelo diferente do que o Power BI usa, e esse modelo tem filtro de dados. "
+            "Peça a quem cuida dos acessos para conferir o cadastro."
+        )
+    if not static["needs_identity"] and _has_data_filter(report):
+        _report_static_cache.pop((report.collection_id, report.id), None)
+        raise powerbi.DataFilterBlocked(
+            "Este relatório tem filtro de dados, mas o modelo no Power BI não tem a função de segurança publicada. "
+            "Peça a quem cuida dos acessos para conferir."
+        )
     return static
 
 
@@ -143,11 +178,16 @@ def _generate_embed_config(
     report: Report,
     username: Optional[str],
     roles: Optional[list[str]] = None,
+    custom_data: Optional[str] = None,
 ) -> tuple[EmbedConfig, bool]:
     """Gera o embed token e monta a configuracao. Devolve (config, relatorio_exige_identidade).
     `username` e `roles` so entram no token quando o dataset tem RLS."""
     static = _get_report_static(connection, workspace_id, report)
     needs_identity = static["needs_identity"]
+    # Caminho que nao leva o customData (token compartilhado, TV, aquecimento) nao gera token de modelo com filtro
+    if custom_data is None and _has_data_filter(report):
+        raise powerbi.DataFilterBlocked("Este relatório tem filtro de dados e não pode ser aberto por este caminho.")
+    extra = {} if custom_data is None else {"custom_data": custom_data}
     try:
         token_response = powerbi.generate_embed_token(
             connection,
@@ -156,6 +196,7 @@ def _generate_embed_config(
             dataset_id=report.pbi_dataset_id if needs_identity else None,
             username=username if needs_identity else None,
             roles=roles if needs_identity else None,
+            **extra,
         )
     except powerbi.PowerBIError:
         # O dado guardado pode estar velho (RLS ligado ou desligado no Power BI): na proxima
@@ -226,6 +267,8 @@ def _embed_with_mapped_roles(db: Session, workspace_id: int, report: Report, cur
         return None
     try:
         identity = dataset_security.resolve_identity(db, current_user, report)
+    except dataset_security.DataFilterDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
     except dataset_security.RlsRoleRequired:
         raise HTTPException(
             status_code=403,
@@ -237,7 +280,7 @@ def _embed_with_mapped_roles(db: Session, workspace_id: int, report: Report, cur
     cached = _embed_cache.get(key)
     if cached:
         return cached[1]
-    config, _ = _generate_embed_config(connection, workspace_id, report, identity.username, list(identity.roles))
+    config, _ = _generate_embed_config(connection, workspace_id, report, identity.username, list(identity.roles), identity.custom_data)
     cache_until = config.expires_at - _EMBED_CACHE_MARGIN
     if cache_until > datetime.now(timezone.utc):
         _embed_cache[key] = (cache_until, config)

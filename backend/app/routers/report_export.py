@@ -98,7 +98,7 @@ def export_and_email(
         try:
             if recipient_user is None:
                 raise rls_output.RlsOutputBlocked("O destinatario precisa ter conta no portal para receber um relatorio com seguranca por linha (RLS).")
-            identity = rls_output.identity_for_user(db, recipient_user, report, who="O destinatario")
+            identity = rls_output.identity_for_user(db, recipient_user, report, who="O destinatário")
         except rls_output.RlsOutputBlocked as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         identities, rls_audit = [identity.as_export_identity()], rls_output.audit_details([identity])

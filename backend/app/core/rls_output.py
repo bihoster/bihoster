@@ -19,7 +19,7 @@ from typing import Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core import dataset_security
+from app.core import data_filter, dataset_security
 from app.models.report import Report
 from app.models.settings import AppSettings
 from app.models.user import User
@@ -41,10 +41,14 @@ class OutputIdentity:
     username: str
     roles: tuple[str, ...]
     dataset_id: str
+    custom_data: Optional[str] = None
 
     def as_export_identity(self) -> dict:
         """No formato `identities` do ExportTo do Power BI."""
-        return {"username": self.username, "roles": list(self.roles), "datasets": [self.dataset_id]}
+        identity = {"username": self.username, "roles": list(self.roles), "datasets": [self.dataset_id]}
+        if self.custom_data is not None:
+            identity["customData"] = self.custom_data
+        return identity
 
     def audit_text(self) -> str:
         return f"usuario {self.user_id}: {', '.join(self.roles)}"
@@ -55,7 +59,7 @@ def switch_on(db: Session) -> bool:
     return bool(row and row.rls_output_enabled)
 
 
-def identity_for_user(db: Session, user: User, report: Report, *, who: str = "Voce") -> OutputIdentity:
+def identity_for_user(db: Session, user: User, report: Report, *, who: str = "Você") -> OutputIdentity:
     """A identidade com que o relatorio (que tem RLS) sai para esta pessoa. Levanta RlsOutputBlocked quando nao pode."""
     if not switch_on(db):
         raise RlsOutputBlocked(SWITCH_OFF_MESSAGE)
@@ -63,11 +67,15 @@ def identity_for_user(db: Session, user: User, report: Report, *, who: str = "Vo
         raise RlsOutputBlocked("O relatorio nao tem modelo semantico conhecido, entao a seguranca por linha nao pode ser aplicada.")
     try:
         identity = dataset_security.resolve_identity(db, user, report)
+    except dataset_security.DataFilterDenied as exc:
+        raise RlsOutputBlocked(f"{who} não pode receber este relatório. {exc}") from None
     except dataset_security.RlsRoleRequired:
         raise RlsOutputBlocked(f"{who} nao tem uma funcao de seguranca neste relatorio, entao ele nao pode sair.") from None
+    if identity is not None and identity.custom_data is not None and user.is_blocked:
+        raise RlsOutputBlocked(f"{who} não pode receber este relatório: a conta está bloqueada.")
     if identity is None:
         raise RlsOutputBlocked("O modelo deste relatorio nao tem funcoes de seguranca mapeadas, entao ele nao pode sair.")
-    return OutputIdentity(user.id, user.email, identity.username, tuple(identity.roles), report.pbi_dataset_id)
+    return OutputIdentity(user.id, user.email, identity.username, tuple(identity.roles), report.pbi_dataset_id, identity.custom_data)
 
 
 def user_by_email(db: Session, email: str) -> Optional[User]:
@@ -87,7 +95,7 @@ def identities_for_recipients(db: Session, report: Report, emails: list[str]) ->
             skipped.append("destinatario sem conta no portal")
             continue
         try:
-            deliverable.append((email, identity_for_user(db, user, report, who="O destinatario")))
+            deliverable.append((email, identity_for_user(db, user, report, who="O destinatário")))
         except RlsOutputBlocked as exc:
             skipped.append(str(exc))
     return deliverable, skipped
@@ -101,7 +109,16 @@ def audit_details(identities: list[OutputIdentity], skipped: int = 0) -> str:
 
 
 def roles_held_by(db: Session, user: User, report: Report) -> list[str]:
-    """As funcoes que a pessoa tem neste relatorio (vazio se o modelo nao tem mapeamento ou nao e conhecido)."""
+    """As funcoes que a pessoa tem neste relatorio (vazio se o modelo nao tem mapeamento ou nao e conhecido). Com filtro de
+    dados e a funcao do filtro, e so para quem tem valores para abrir."""
+    if data_filter.has_filter(db, report):
+        if user.is_blocked:
+            return []
+        try:
+            identity = dataset_security.resolve_identity(db, user, report)
+        except dataset_security.RlsRoleRequired:
+            return []
+        return list(identity.roles) if identity is not None else []
     dataset = dataset_security.dataset_of_report(db, report)
     if dataset is None:
         return []

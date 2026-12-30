@@ -68,3 +68,37 @@ class DatasetRoleGrant(Base):
     group_id = Column(Integer, ForeignKey("groups.id", ondelete="CASCADE"), nullable=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     pbi_role = Column(String, nullable=False)
+
+
+class DatasetFilterSettings(Base):
+    """Filtro de dados por grupo e pessoa de um modelo semantico: a funcao do Power BI que le CUSTOMDATA() e os campos.
+    Existir a linha liga o filtro. Exclusivo com dataset_role_grants no mesmo modelo (ver core/data_filter.py). Tabela nova."""
+
+    __tablename__ = "dataset_filter_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    dataset_id = Column(Integer, ForeignKey("pbi_datasets.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    role_name = Column(String, nullable=False)
+    # JSON: [{"key": "empresa", "label": "Empresa"}], na ordem em que entram no customData
+    fields_json = Column(Text, nullable=False)
+
+
+class DatasetFilterValue(Base):
+    """Um valor (ou "todos os valores") de um campo do filtro, dado a um grupo ou a uma pessoa. Tabela nova."""
+
+    __tablename__ = "dataset_filter_values"
+    __table_args__ = (
+        CheckConstraint(
+            "(group_id IS NOT NULL AND user_id IS NULL) OR (group_id IS NULL AND user_id IS NOT NULL)",
+            name="ck_dataset_filter_one_subject",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    dataset_id = Column(Integer, ForeignKey("pbi_datasets.id", ondelete="CASCADE"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("groups.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    field_key = Column(String, nullable=False)
+    # Nulo quando all_values
+    value = Column(String, nullable=True)
+    all_values = Column(Boolean, nullable=False, default=False)

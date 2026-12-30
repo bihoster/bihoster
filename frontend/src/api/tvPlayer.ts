@@ -90,6 +90,14 @@ export function peekItemImage(itemId: number): string | null {
   return imageCache.get(itemId)?.url ?? null;
 }
 
+/** O servidor nao tem mais imagem deste item (por exemplo, os valores do filtro de dados mudaram): esquece a guardada. */
+export function forgetItemImage(itemId: number): void {
+  const cached = imageCache.get(itemId);
+  if (!cached) return;
+  imageCache.delete(itemId);
+  setTimeout(() => URL.revokeObjectURL(cached.url), 60_000);
+}
+
 export async function fetchItemImage(token: string, itemId: number, version: string): Promise<string> {
   const cached = imageCache.get(itemId);
   if (cached && cached.version === version) return cached.url;

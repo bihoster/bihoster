@@ -190,6 +190,15 @@ describe("TvPreview", () => {
     expect(fetchPreview).toHaveBeenCalledWith(4, 4, "2026-12-07T10:00:00Z");
   });
 
+  it("mostra o motivo que o servidor deu, mesmo vindo como arquivo", async () => {
+    const corpo = JSON.stringify({ detail: "Valores diferentes dos seus." });
+    fetchPreview.mockRejectedValue({ response: { status: 403, data: new Blob([corpo], { type: "application/json" }) } });
+    const item = ITEM({ id: 9, kind: "report_page", image_url: null, report_name: "Vendas", display_mode: "image", image_state: "ready" });
+    render(<TvPreview tvId={4} items={[item]} devices={[DEVICE({ current_item_id: 9 })]} />);
+
+    expect(await screen.findByText("Valores diferentes dos seus.")).toBeTruthy();
+  });
+
   it("sem acesso ao relatorio a imagem nao vem e o cartao explica o motivo", async () => {
     fetchPreview.mockRejectedValue({ response: { status: 403 } });
     const item = ITEM({ id: 4, kind: "report_page", image_url: null, report_name: "Vendas", display_mode: "image", image_state: "ready" });

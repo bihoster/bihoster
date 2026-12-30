@@ -49,6 +49,10 @@ class PowerBIError(Exception):
     pass
 
 
+class DataFilterBlocked(PowerBIError):
+    """Modelo com filtro de dados num caminho que nao leva o filtro: nada sai (403)."""
+
+
 class DaxQueryError(PowerBIError):
     """A consulta DAX em si foi recusada (sintaxe, coluna que nao existe, mais de uma tabela de
     resultado, limite de linhas). Diferente de uma falha de rede ou de autenticacao: quem escreveu
@@ -341,6 +345,7 @@ def generate_embed_token(
     dataset_id: Optional[str] = None,
     username: Optional[str] = None,
     roles: Optional[list[str]] = None,
+    custom_data: Optional[str] = None,
 ) -> dict:
     """Gera o embed token para o relatorio, com suporte a Row-Level Security.
 
@@ -350,14 +355,13 @@ def generate_embed_token(
     url = f"{POWERBI_API_BASE}/groups/{workspace_id}/reports/{report_id}/GenerateToken"
     body: dict = {"accessLevel": "View"}
 
+    if custom_data is not None and not (username and dataset_id and roles):
+        raise PowerBIError("Filtro de dados sem identidade completa: o token nao foi gerado")
     if username and dataset_id:
-        body["identities"] = [
-            {
-                "username": username,
-                "roles": roles or [],
-                "datasets": [dataset_id],
-            }
-        ]
+        identity = {"username": username, "roles": roles or [], "datasets": [dataset_id]}
+        if custom_data is not None:
+            identity["customData"] = custom_data
+        body["identities"] = [identity]
 
     response = _http.post(url, headers=_headers(connection), json=body)
     if response.status_code != 200:

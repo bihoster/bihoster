@@ -5,7 +5,9 @@ import type { Panel, PanelEntry, PanelKind, Subject } from "../../api/accessPane
 import { extractErrorMessage } from "../../api/client";
 import { useToast } from "../../context/ToastContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import ConfirmDialog from "../ConfirmDialog";
 import { Avatar } from "./Avatar";
+import DataFilterSection from "./DataFilterSection";
 import PermissionChecklist from "./PermissionChecklist";
 import PermissionLevelsHelp from "./PermissionLevelsHelp";
 import ReportScheduleSection from "./ReportScheduleSection";
@@ -33,6 +35,7 @@ export default function PermissionsPanel({
   onClose,
   onChanged,
   note,
+  dataFilterDatasetId,
 }: {
   kind: PanelKind;
   itemId: number;
@@ -41,6 +44,8 @@ export default function PermissionsPanel({
   onChanged?: () => void;
   /** Aviso no topo da janela */
   note?: ReactNode;
+  /** Modelo do item, só quando a pessoa pode configurar o filtro de dados dele */
+  dataFilterDatasetId?: number | null;
 }) {
   const { showToast } = useToast();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -53,7 +58,12 @@ export default function PermissionsPanel({
   const [busy, setBusy] = useState(false);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEscapeKey(onClose, true);
+  // Filtro de dados grava só em "Salvar filtro": fechar com mudança pendente pede confirmação
+  const [filterDirty, setFilterDirty] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
+  const requestClose = () => (filterDirty ? setConfirmingClose(true) : onClose());
+
+  useEscapeKey(requestClose, true);
 
   // "Avisar por e-mail": so no relatorio e com o servidor de e-mail configurado. Vem desmarcada
   const [emailReady, setEmailReady] = useState(false);
@@ -206,7 +216,7 @@ export default function PermissionsPanel({
 
   return (
     <>
-      <div className="rpt-drawer-backdrop" onClick={onClose} aria-hidden="true" />
+      <div className="rpt-drawer-backdrop" onClick={requestClose} aria-hidden="true" />
       <aside className="rpt-drawer" role="dialog" aria-modal="true" aria-label={`Gerenciar permissões ${kind === "connection" ? "da" : "do"} ${title} ${itemName}`}>
         <header>
           <div>
@@ -216,7 +226,7 @@ export default function PermissionsPanel({
             </h2>
             <div className="rpt-sub">{itemName}</div>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Fechar">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={requestClose} aria-label="Fechar">
             <span className="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </header>
@@ -346,8 +356,20 @@ export default function PermissionsPanel({
           )}
 
           {panel && kind === "report" && <ReportScheduleSection reportId={itemId} />}
+          {panel && dataFilterDatasetId != null && (
+            <DataFilterSection datasetId={dataFilterDatasetId} onDirtyChange={setFilterDirty} onSaved={() => onChanged?.()} />
+          )}
         </div>
       </aside>
+      {confirmingClose && (
+        <ConfirmDialog
+          title="Fechar sem salvar"
+          message="Há mudanças não salvas no Filtro de dados. Se fechar agora, o que está gravado continua valendo."
+          confirmLabel="Fechar sem salvar"
+          onConfirm={onClose}
+          onCancel={() => setConfirmingClose(false)}
+        />
+      )}
     </>
   );
 }

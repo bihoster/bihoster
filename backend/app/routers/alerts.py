@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.core import alert_runner, powerbi
+from app.core import alert_runner, data_filter, powerbi
 from app.core.audit import log_action
 from app.core.database import SessionLocal, get_db
 from app.core.access_deps import DENIED_WORKSPACE, require_global_permission, require_report_permission
@@ -46,6 +46,8 @@ def _isoformat(dt) -> str | None:
 def _out(db: Session, alert: ReportAlert, viewer: User | None = None) -> AlertOut:
     report = db.get(Report, alert.report_id)
     workspace = db.get(Workspace, report.collection_id) if report else None
+    # Valor guardado de antes do filtro de dados e do modelo inteiro: nao sai mais
+    filtered = report is not None and data_filter.has_filter(db, report)
     flags = {}
     if viewer is not None and report is not None:
         flags = {
@@ -79,9 +81,9 @@ def _out(db: Session, alert: ReportAlert, viewer: User | None = None) -> AlertOu
         enabled=bool(alert.enabled),
         last_checked_at=_isoformat(alert.last_checked_at),
         last_triggered_at=_isoformat(alert.last_triggered_at),
-        last_value=alert.last_value,
+        last_value=None if filtered else alert.last_value,
         last_status=alert.last_status,
-        last_message=alert.last_message,
+        last_message=alert_runner.DATA_FILTER_MESSAGE if filtered else alert.last_message,
         created_at=_isoformat(alert.created_at),
     )
 
@@ -126,6 +128,8 @@ def list_report_measures(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     if not dataset_id:
         raise HTTPException(status_code=400, detail="Dataset ID nao encontrado para este relatorio.")
+    if data_filter.has_filter(db, report) or data_filter.settings_for_model(db, dataset_id):
+        raise HTTPException(status_code=403, detail=alert_runner.DATA_FILTER_MESSAGE)
     try:
         measures = powerbi.list_measures(conn_snap, report.pbi_workspace_id, dataset_id)
     except powerbi.PowerBIError as exc:

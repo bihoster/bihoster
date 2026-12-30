@@ -51,6 +51,9 @@ function RlsCell({ item }: { item: CatalogItem }) {
  * seleção. */
 export default function WorkspaceView({ workspace, onBack, onChanged }: { workspace: TenantWorkspace; onBack: () => void; onChanged: () => void }) {
   const access = useAccess();
+  // O modelo cuja segurança a pessoa pode configurar a partir deste item, ou null
+  const securityIdOf = (item: CatalogItem) =>
+    item.kind === "dataset" ? (item.can.security ? item.id : null) : item.dataset_id != null && access.can("modelo.seguranca") ? item.dataset_id : null;
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [kind, setKind] = useState<ItemKind>("all");
@@ -250,7 +253,7 @@ export default function WorkspaceView({ workspace, onBack, onChanged }: { worksp
             <tbody>
               {items.map((item) => {
                 const isSelected = selected.has(keyOf(item));
-                const securityId = item.kind === "dataset" ? (item.can.security ? item.id : null) : item.dataset_id != null && access.can("modelo.seguranca") ? item.dataset_id : null;
+                const securityId = securityIdOf(item);
                 return (
                   <tr key={keyOf(item)} data-selected={isSelected}>
                     <td><input type="checkbox" aria-label={`Selecionar ${item.name}`} checked={isSelected} onChange={() => toggle(item)} /></td>
@@ -352,7 +355,7 @@ export default function WorkspaceView({ workspace, onBack, onChanged }: { worksp
         </div>
       )}
 
-      {panel && <PermissionsPanel kind={panel.kind} itemId={panel.id} itemName={panel.name} onClose={() => setPanel(null)} onChanged={changed} />}
+      {panel && <PermissionsPanel kind={panel.kind} itemId={panel.id} itemName={panel.name} onClose={() => setPanel(null)} onChanged={changed} dataFilterDatasetId={securityIdOf(panel)} />}
       {security && <DatasetSecurityModal datasetId={security.id} datasetName={security.name} onClose={() => setSecurity(null)} onSaved={changed} />}
       {folders && <FoldersModal reports={folders} onClose={() => setFolders(null)} onDone={() => { setSelected(new Map()); changed(); }} />}
       {history && <HistoryModal datasetId={history.id} name={history.name} onClose={() => setHistory(null)} />}

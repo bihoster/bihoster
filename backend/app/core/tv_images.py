@@ -12,25 +12,32 @@ Regras:
 - "Atualizacao nova" = o fim da ultima atualizacao concluida do modelo mudou desde a imagem. Modelo sem historico de
   atualizacao (DirectQuery, por exemplo) e refeito a cada FALLBACK_REEXPORT, porque nao ha como saber.
 - A mesma pagina do mesmo relatorio com a mesma funcao de RLS e exportada UMA vez, mesmo estando em varias TVs.
+- Modelo com filtro de dados: a imagem leva os valores de quem escolheu a funcao do item. A marca desses valores vai no nome
+  do arquivo, entra na chave de quem divide a exportacao e e conferida cada vez que a imagem e servida: se os valores de
+  hoje nao sao os do arquivo (mudaram, foram tirados, o filtro foi ligado ou desligado), a imagem nao sai.
 - Relatorio com RLS: so com a chave geral ligada e quem escolheu a funcao ainda a tendo (mesmas regras da TV ao vivo);
   o pedido leva um nome neutro (nunca o e-mail de ninguem) e a funcao escolhida. Falha fechada: sem isso, nada e baixado.
 - As exportacoes dividem as vagas com as do e-mail e do download (report_delivery._export_slots), para nao estourar a
   capacidade do Power BI."""
 
+import hashlib
 import io
+import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from app.core import dataset_security, powerbi, rls_output
+from app.core import data_filter, dataset_security, powerbi, rls_output
 from app.core.audit import log_action
 from app.core.report_delivery import _export_slots
 from app.models.powerbi_connection import PowerBIConnection
@@ -53,6 +60,9 @@ ORPHAN_MIN_AGE_SECONDS = 600
 
 MODE_IMAGE = "image"
 MODE_LIVE = "live"
+
+# Marca dos valores do filtro no nome do arquivo (arquivos sem filtro nao tem)
+_MARK_RE = re.compile(r"-f([0-9a-f]{32})\.png$")
 
 
 class TvImageError(Exception):
@@ -82,6 +92,64 @@ def image_path(item: TvItem) -> Optional[Path]:
         return None
     path = shots_dir() / name
     return path if path.is_file() else None
+
+
+def filter_identity(db: Session, item: TvItem, report: Report) -> Optional[rls_output.OutputIdentity]:
+    """Item de modelo com filtro de dados: a identidade com os valores de quem escolheu a funcao, conferidos agora, com um nome
+    neutro. None = o modelo nao tem filtro. Levanta TvImageError quando o item nao pode mostrar nada."""
+    if not data_filter.has_filter(db, report):
+        return None
+    if not item.rls_role:
+        raise TvImageError("Relatório com filtro de dados e item sem função escolhida. Remova este item da programação e adicione de novo.")
+    # Salvar entre tirar e adicionar: na mesma gravacao o item igual continuaria com a mesma pessoa
+    refused = (
+        "Relatório com filtro de dados: quem escolheu a função deste item não pode mais abri-lo, ou a saída com RLS está desligada. "
+        "Remova este item da programação, salve e adicione de novo."
+    )
+    builder = db.get(User, item.rls_role_user_id) if item.rls_role_user_id else None
+    if builder is None:
+        raise TvImageError(refused)
+    try:
+        identity = rls_output.identity_for_user(db, builder, report)
+    except rls_output.RlsOutputBlocked:
+        raise TvImageError(refused) from None
+    if identity.custom_data is None or item.rls_role not in identity.roles:
+        raise TvImageError(refused)
+    return replace(identity, username=dataset_security.SHARED_USERNAME)
+
+
+def identity_mark(identity: Optional[rls_output.OutputIdentity]) -> Optional[str]:
+    if identity is None:
+        return None
+    raw = json.dumps([identity.dataset_id.lower(), list(identity.roles), identity.custom_data])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def file_mark(name: Optional[str]) -> Optional[str]:
+    found = _MARK_RE.search(name or "")
+    return found.group(1) if found else None
+
+
+def viewer_mark(db: Session, user: User, report: Report) -> Optional[str]:
+    """A marca dos valores de quem esta olhando (previa do cadastro); None quando a pessoa nao pode abrir."""
+    try:
+        return identity_mark(rls_output.identity_for_user(db, user, report))
+    except rls_output.RlsOutputBlocked:
+        return None
+
+
+def servable_image_path(db: Session, item: TvItem) -> Optional[Path]:
+    """O arquivo que ainda pode ser mostrado: existe e foi feito com os valores que o item teria hoje. Toda rota que entrega
+    ou anuncia a imagem passa por aqui."""
+    path = image_path(item)
+    report = db.get(Report, item.report_id) if item.report_id else None
+    if path is None or report is None:
+        return None
+    try:
+        wanted = identity_mark(filter_identity(db, item, report))
+    except TvImageError:
+        return None
+    return path if file_mark(item.image_file) == wanted else None
 
 
 def remove_files(names: Iterable[Optional[str]]) -> None:
@@ -123,14 +191,24 @@ def _identities(db: Session, item: TvItem, report: Report) -> list[dict]:
     return [{"username": dataset_security.SHARED_USERNAME, "roles": [item.rls_role], "datasets": [report.pbi_dataset_id]}]
 
 
-def _export_png(db: Session, item: TvItem, report: Report) -> bytes:
+def _export_png(db: Session, item: TvItem, report: Report) -> tuple[bytes, Optional[str]]:
+    """O PNG da pagina e a marca do filtro com que ele foi feito (None sem filtro)."""
     connection = db.get(PowerBIConnection, report.powerbi_connection_id) if report.powerbi_connection_id else None
     if connection is None:
         raise TvImageError("O relatorio nao tem uma conta do Power BI configurada.")
     if not item.page_name:
         raise TvImageError("O item nao tem pagina escolhida.")
-    identities = _identities(db, item, report) if item.rls_role else None
+    filtered = filter_identity(db, item, report)
+    if filtered is not None:
+        identities = [filtered.as_export_identity()]
+    else:
+        identities = _identities(db, item, report) if item.rls_role else None
     try:
+        if filtered is not None:
+            # Modelo que o Power BI diz nao exigir identidade ignoraria o filtro: nada e baixado
+            from app.routers import powerbi as embed_router  # aqui: o roteador importa este pacote
+
+            embed_router.get_report_static_fresh(connection, report.collection_id, report)
         with _export_slots:
             data = powerbi.export_report(
                 connection, report.pbi_workspace_id, report.pbi_report_id, "PNG", [item.page_name], identities=identities
@@ -149,11 +227,11 @@ def _export_png(db: Session, item: TvItem, report: Report) -> bytes:
             db, action="rls_output_tv_image", entity="tv", user_id=None, entity_id=str(item.tv_id),
             details=f"item {item.id}: funcao {item.rls_role}, escolhida pelo usuario {item.rls_role_user_id}",
         )
-    return data
+    return data, identity_mark(filtered)
 
 
-def _store(db: Session, item: TvItem, data: bytes, source_refresh: Optional[str]) -> None:
-    name = f"{item.id}-{uuid.uuid4().hex}.png"
+def _store(db: Session, item: TvItem, data: bytes, source_refresh: Optional[str], mark: Optional[str] = None) -> None:
+    name = f"{item.id}-{uuid.uuid4().hex}" + (f"-f{mark}" if mark else "") + ".png"
     (shots_dir() / name).write_bytes(data)
     old = item.image_file
     item.image_file = name
@@ -169,7 +247,15 @@ def _store(db: Session, item: TvItem, data: bytes, source_refresh: Optional[str]
 def _fail(db: Session, item: TvItem, message: str) -> None:
     item.image_error = (message or "Falha ao baixar a imagem.")[:300]
     item.image_checked_at = datetime.now(timezone.utc)
+    # Imagem anterior so fica se ainda pode ser mostrada; feita com valores que o item nao tem mais, e apagada
+    stale = item.image_file if item.image_file and servable_image_path(db, item) is None else None
+    if stale:
+        item.image_file = None
+        item.image_updated_at = None
+        item.image_source_refresh = None
     db.commit()
+    if stale:
+        remove_files([stale])
 
 
 def _group_key(item: TvItem) -> tuple:
@@ -181,15 +267,23 @@ def refresh_items(db: Session, items: list[TvItem], source_refresh: Optional[str
     falha vira `image_error` e a imagem anterior fica. Devolve quantas exportacoes foram feitas."""
     groups: dict[tuple, list[TvItem]] = {}
     for item in items:
-        if item_mode(item) == MODE_IMAGE:
-            groups.setdefault(_group_key(item), []).append(item)
+        if item_mode(item) != MODE_IMAGE:
+            continue
+        report = db.get(Report, item.report_id) if item.report_id else None
+        try:
+            # Os valores do filtro entram na chave: so divide a imagem quem tem exatamente os mesmos
+            mark = identity_mark(filter_identity(db, item, report)) if report is not None else None
+        except TvImageError as exc:
+            _fail(db, item, str(exc))
+            continue
+        groups.setdefault((*_group_key(item), mark), []).append(item)
     done = 0
     for members in groups.values():
         report = db.get(Report, members[0].report_id) if members[0].report_id else None
         if report is None:
             continue
         try:
-            data = _export_png(db, members[0], report)
+            data, mark = _export_png(db, members[0], report)
         except TvImageError as exc:
             for item in members:
                 _fail(db, item, str(exc))
@@ -200,7 +294,7 @@ def refresh_items(db: Session, items: list[TvItem], source_refresh: Optional[str
                 _fail(db, item, "Erro inesperado ao baixar a imagem.")
             continue
         for item in members:
-            _store(db, item, data, source_refresh)
+            _store(db, item, data, source_refresh, mark)
         done += 1
     return done
 
@@ -224,7 +318,8 @@ def needs_image(item: TvItem, latest: Optional[str], now: datetime) -> bool:
     checked = _utc(item.image_checked_at)
     if item.image_error and checked and now - checked < RETRY_AFTER_FAILURE:
         return False  # falhou ha pouco: espera para nao martelar o Power BI
-    if image_path(item) is None:
+    db = object_session(item)
+    if (servable_image_path(db, item) if db is not None else image_path(item)) is None:
         return True
     if latest is not None:
         return item.image_source_refresh != latest
@@ -256,7 +351,7 @@ def run_scheduled_once(now: Optional[datetime] = None, db: Optional[Session] = N
                 latest = latest_model_refresh(connection, report)
             except powerbi.PowerBIError as exc:
                 logger.warning("nao foi possivel consultar a atualizacao do modelo do relatorio %s: %s", report_id, exc)
-                members = [m for m in members if image_path(m) is None and not m.image_error]  # so quem ainda nao tem imagem
+                members = [m for m in members if servable_image_path(db, m) is None and not m.image_error]  # so quem ainda nao tem imagem
                 latest = None
             stale = [m for m in members if needs_image(m, latest, now)]
             if stale:

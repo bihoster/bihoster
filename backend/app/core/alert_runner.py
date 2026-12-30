@@ -15,7 +15,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from app.core import alert_rules, powerbi
+from app.core import alert_rules, data_filter, powerbi
 from app.core.audit import log_action
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -26,6 +26,8 @@ from app.models.report import Report
 from app.models.settings import AppSettings
 
 logger = logging.getLogger(__name__)
+
+DATA_FILTER_MESSAGE = "Relatório com filtro de dados não tem alerta: a consulta leria o modelo inteiro."
 
 TICK_SECONDS = 60
 
@@ -151,6 +153,15 @@ def check_alert(alert_id: int, session_factory: Callable = SessionLocal) -> None
             alert.last_checked_at = now
             alert.last_status = "error"
             alert.last_message = "Dataset ID nao encontrado para este relatorio."
+            db.commit()
+            return
+
+        # A consulta sai sem o filtro de dados e leria o modelo inteiro: com filtro nada e consultado
+        if data_filter.has_filter(db, report) or data_filter.settings_for_model(db, dataset_id):
+            alert.last_checked_at = now
+            alert.last_value = None
+            alert.last_status = "error"
+            alert.last_message = DATA_FILTER_MESSAGE
             db.commit()
             return
 

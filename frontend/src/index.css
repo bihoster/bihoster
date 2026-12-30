@@ -7221,3 +7221,19 @@ table.table tr:last-child td {
 .alr-more-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .alr-details { display: flex; flex-direction: column; gap: 12px; }
 .alr-details-actions { display: flex; justify-content: flex-end; }
+
+/* Filtro de dados, no painel Gerenciar permissoes */
+.df-section { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.df-section p { margin: 0; }
+.df-hint { color: var(--color-text-muted); font-size: 13px; font-weight: 400; }
+.df-warning { border-left: 3px solid var(--color-primary-text); padding-left: 8px; }
+.df-title { margin: 8px 0 0; font-size: 13px; }
+.df-item, .df-add { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-border); border-radius: 8px; padding: 10px; }
+.df-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.df-row > span { min-width: 0; overflow-wrap: anywhere; }
+.df-value { border-bottom: 1px solid var(--color-border); padding-bottom: 6px; }
+.df-dax { margin: 0; padding: 8px; border-radius: 6px; background: var(--color-surface-hover); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.df-check { display: flex; align-items: center; gap: 8px; }
+.df-start { align-self: flex-start; }
+.df-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.df-blocked { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }

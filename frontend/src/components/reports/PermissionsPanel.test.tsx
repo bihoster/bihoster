@@ -19,6 +19,14 @@ vi.mock("../../api/accessPanel", () => ({
   inviteByEmail: mocks.inviteByEmail,
   searchSubjects: mocks.searchSubjects,
 }));
+vi.mock("./DataFilterSection", () => ({
+  default: ({ datasetId, onDirtyChange }: { datasetId: number; onDirtyChange?: (dirty: boolean) => void }) => (
+    <div data-testid="filtro">
+      {datasetId}
+      <button type="button" onClick={() => onDirtyChange?.(true)}>mexer no filtro</button>
+    </div>
+  ),
+}));
 vi.mock("../../context/ToastContext", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
 
 function entry(parts: Partial<PanelEntry> = {}): PanelEntry {
@@ -210,6 +218,16 @@ describe("PermissionsPanel", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("a secao Filtro de dados so aparece para quem pode configurar o modelo", async () => {
+    mocks.getPanel.mockResolvedValue(panel([]));
+    const { rerender } = render(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={() => {}} dataFilterDatasetId={null} />);
+    await screen.findByText("Ninguém tem acesso ainda");
+    expect(screen.queryByTestId("filtro")).toBeNull();
+
+    rerender(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={() => {}} dataFilterDatasetId={3} />);
+    expect(screen.getByTestId("filtro").textContent).toContain("3");
+  });
+
   it("o painel de um modelo usa o mesmo contrato", async () => {
     mocks.getPanel.mockResolvedValue({ ...panel([]), item: { kind: "dataset", id: 3, name: "Modelo 1", subtitle: null } });
     render(<PermissionsPanel kind="dataset" itemId={3} itemName="Modelo 1" onClose={() => {}} />);
@@ -234,5 +252,29 @@ describe("PermissionsPanel de uma conta do Power BI", () => {
     expect(screen.queryByRole("option", { name: /Convidar/ })).toBeNull();
     expect(screen.getByRole("dialog").getAttribute("aria-label")).toMatch(/da conta Conta A/);
     expect(mocks.getPanel).toHaveBeenCalledWith("connection", 4);
+  });
+});
+
+describe("PermissionsPanel com filtro de dados não salvo", () => {
+  it("Esc, fundo e o X pedem confirmação antes de fechar", async () => {
+    mocks.getPanel.mockResolvedValue(panel([entry()]));
+    const onClose = vi.fn();
+    const { container } = render(<PermissionsPanel kind="report" itemId={10} itemName="Resultado" onClose={onClose} dataFilterDatasetId={3} />);
+    fireEvent.click(await screen.findByRole("button", { name: "mexer no filtro" }));
+
+    for (const fechar of [
+      () => fireEvent.keyDown(document, { key: "Escape" }),
+      () => fireEvent.click(container.querySelector(".rpt-drawer-backdrop") as Element),
+      () => fireEvent.click(screen.getByRole("button", { name: "Fechar" })),
+    ]) {
+      fechar();
+      expect(screen.getByText(/Há mudanças não salvas no Filtro de dados/)).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar sem salvar" }));
+
+    expect(onClose).toHaveBeenCalled();
   });
 });

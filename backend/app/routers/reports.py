@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core import powerbi, report_delivery
+from app.core import data_filter, powerbi, report_delivery
 from app.core.audit import log_action
 from app.core.audit_revert import PAGE_NAMES_FIELD, REPORT_UPDATE
 from app.core.audit_revert import changed_fields as audit_changed_fields
@@ -269,6 +269,8 @@ def update_report(
     if page_names is not None:
         report.set_page_names(page_names)
 
+    # Passou a apontar um modelo com filtro de dados: a miniatura antiga mostra o modelo inteiro
+    data_filter.drop_thumbnails(db, [report])
     db.commit()
     db.refresh(report)
     invalidate_embed_cache(workspace_id, report_id)
@@ -380,7 +382,10 @@ def refresh_thumbnail(
     report = db.query(Report).filter(Report.id == report_id, report_in_workspace(workspace_id)).first()
     if not report:
         raise HTTPException(status_code=404, detail="Relatorio nao encontrado")
+    # A miniatura sai sem identidade e vai para /static, que e publico
     conn = _get_connection(db, report)
+    if data_filter.thumbnail_blocked(db, conn, report):
+        raise HTTPException(status_code=403, detail="Relatório com filtro de dados não gera miniatura.")
 
     # Snapshot dos valores necessarios -- a sessao fecha apos a resposta
     from app.routers.powerbi import _connection_snapshot

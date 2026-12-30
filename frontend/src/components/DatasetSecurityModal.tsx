@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { extractErrorMessage } from "../api/client";
+import * as filterApi from "../api/dataFilter";
 import * as securityApi from "../api/datasetSecurity";
 import type { RoleGrant } from "../api/datasetSecurity";
 import * as groupsApi from "../api/groups";
@@ -7,7 +8,9 @@ import type { Group } from "../api/groups";
 import * as usersApi from "../api/users";
 import type { UserDirectoryEntry } from "../api/users";
 import { useToast } from "../context/ToastContext";
+import ConfirmDialog from "./ConfirmDialog";
 import Modal from "./Modal";
+import DataFilterSection from "./reports/DataFilterSection";
 
 interface Row {
   key: string;
@@ -53,13 +56,18 @@ export default function DatasetSecurityModal({
   const [error, setError] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  // Modelo com filtro de dados: funções e filtro não se misturam
+  const [filtered, setFiltered] = useState(false);
+  // Sem ter lido tudo não se grava: uma lista vazia por falha de leitura apagaria o mapeamento
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [security, groupList, userList] = await Promise.all([
+        const [security, dataFilter, groupList, userList] = await Promise.all([
           securityApi.getDatasetSecurity(datasetId),
+          filterApi.getDataFilter(datasetId),
           groupsApi.listGroups().catch(() => [] as Group[]),
           usersApi.listUsers().catch(() => [] as UserDirectoryEntry[]),
         ]);
@@ -68,6 +76,8 @@ export default function DatasetSecurityModal({
         setShared(security.rls_shared_by_roles === true);
         setGroups(groupList);
         setUsers(userList);
+        setFiltered(dataFilter.enabled || dataFilter.configured_on_dataset_id != null);
+        setLoaded(true);
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err) || "Não foi possível ler a segurança do modelo.");
       } finally {
@@ -120,6 +130,11 @@ export default function DatasetSecurityModal({
     }
   }
 
+  // A seção do filtro grava em botão próprio: sair desta janela com mudança pendente nela pede confirmação
+  const [filterDirty, setFilterDirty] = useState(false);
+  const [pendingExit, setPendingExit] = useState<"close" | "save" | null>(null);
+  const requestClose = () => (filterDirty ? setPendingExit("close") : onClose());
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -139,7 +154,8 @@ export default function DatasetSecurityModal({
   }
 
   return (
-    <Modal title={`Segurança: ${datasetName}`} onClose={onClose} wide>
+    <>
+    <Modal title={`Segurança: ${datasetName}`} onClose={requestClose} wide>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
           Escolha que <strong>função</strong> do Power BI cada grupo e cada pessoa recebe neste modelo. A função precisa existir no modelo
@@ -151,12 +167,22 @@ export default function DatasetSecurityModal({
           funcionar como antes.
         </p>
 
+        {filtered && (
+          <p role="status" style={{ margin: 0, fontSize: 13 }}>
+            <strong>Este modelo usa o filtro de dados</strong> (seção Filtro de dados, nesta janela), e por isso não aceita funções
+            mapeadas. Para mapear funções, desative o filtro antes.
+            {rows.length > 0 && " Há funções gravadas junto com o filtro e ninguém abre os relatórios: remova todas e salve."}
+          </p>
+        )}
+
         {loading ? (
           <p>Carregando...</p>
-        ) : (
+        ) : !loaded ? null : (
           <>
             {rows.length === 0 ? (
+              filtered ? null : (
               <p style={{ color: "var(--color-text-muted)" }}>Nenhuma função mapeada: este modelo funciona como antes.</p>
+              )
             ) : (
               <div className="audit-table-card">
                 <table className="table">
@@ -184,6 +210,8 @@ export default function DatasetSecurityModal({
               </div>
             )}
 
+            {!filtered && (
+              <>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
               <label className="field" style={{ flex: "1 1 220px" }}>
                 Grupo ou pessoa
@@ -229,7 +257,20 @@ export default function DatasetSecurityModal({
                 conjunto de funções dividem o mesmo acesso e gastam menos capacidade. <strong>Em dúvida, deixe desmarcado.</strong>
               </span>
             </label>
+              </>
+            )}
           </>
+        )}
+
+        {loaded && (
+          <DataFilterSection
+            datasetId={datasetId}
+            onDirtyChange={setFilterDirty}
+            onSaved={(next) => {
+              setFiltered(next.enabled || next.configured_on_dataset_id != null);
+              onSaved?.();
+            }}
+          />
         )}
 
         {error && (
@@ -238,14 +279,29 @@ export default function DatasetSecurityModal({
           </p>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => void save()} disabled={saving || loading}>
+          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => (filterDirty ? setPendingExit("save") : void save())} disabled={saving || loading || !loaded || (filtered && rows.length > 0)}>
             {saving ? "Salvando..." : "Salvar"}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={requestClose}>
             Cancelar
           </button>
         </div>
       </div>
     </Modal>
+    {pendingExit && (
+      <ConfirmDialog
+        title="Filtro de dados não salvo"
+        message="Há mudanças não salvas no Filtro de dados. Elas serão perdidas, e o que está gravado continua valendo."
+        confirmLabel="Descartar mudanças"
+        onConfirm={() => {
+          const exit = pendingExit;
+          setPendingExit(null);
+          if (exit === "close") onClose();
+          else void save();
+        }}
+        onCancel={() => setPendingExit(null)}
+      />
+    )}
+    </>
   );
 }
