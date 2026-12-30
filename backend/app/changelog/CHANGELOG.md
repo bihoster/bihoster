@@ -22,6 +22,7 @@ A coleção passou a servir **só para organizar**. O acesso é dado em cada rel
 - **Níveis:** **Gerenciar** inclui criar as próprias assinaturas e alertas; **Administrador** inclui as de outras pessoas e excluir o relatório. Quem já tinha Gerenciar pode aparecer como "Personalizado".
 - **Trocar o relatório do Power BI** de um cadastro fica com o administrador, ou com quem já vê o relatório de destino.
 - **Grupos:** para colocar alguém num grupo, é preciso ter o acesso que o grupo dá, inclusive o dos relatórios.
+- **Serviço forms no catálogo:** aparece em **Disponíveis para instalar**. A imagem dele ainda é privada: sem acesso a ela no servidor, a instalação falha.
 
 ![Nova coleção, sem escolha de quem vê (dados fictícios)](img/colecao-nova-so-organiza.jpg)
 
