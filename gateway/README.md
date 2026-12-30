@@ -38,7 +38,7 @@ rodar no servidor. So o administrador da plataforma ve a lista, e a imagem vem d
 a chave do servico. O registro de DNS do subdominio continua manual.
 
 A imagem do forms e privada: antes de instalar, entre no ghcr.io e baixe a imagem no servidor (`docker login ghcr.io` e
-`docker pull ghcr.io/govrntech/forms:0.1.0`). Depois de instalar, edite o servico e informe os caminhos que abrem sem login,
+`docker pull ghcr.io/govrntech/forms:0.1.1`). Depois de instalar, edite o servico e informe os caminhos que abrem sem login,
 para quem responde ou assina sem conta: `/f`, `/respond`, `/sign`, `/sign-as`, `/results`, `/assets`, `/media`,
 `/api/public` e `/api/submit`.
 
