@@ -449,6 +449,157 @@ table.table tr:last-child td {
   font-size: 14px;
 }
 
+/* Indicadores pessoais (ReportBookmarksMenu), solto da tela como a lista do Exportar */
+.bookmarks-menu {
+  position: fixed;
+  z-index: 1100;
+  overflow-y: auto;
+  padding: 14px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.bookmarks-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.bookmarks-note {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.bookmarks-error {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+
+.bookmarks-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.bookmarks-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+  padding: 4px 0;
+}
+
+.bookmarks-apply {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-primary-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bookmarks-apply:hover,
+.bookmarks-icon:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+}
+
+.bookmarks-name {
+  overflow-wrap: anywhere;
+}
+
+.bookmarks-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.bookmarks-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.bookmarks-icon {
+  display: flex;
+  padding: 5px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.bookmarks-icon:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bookmarks-icon .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.bookmarks-inline {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.bookmarks-question {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+
+.bookmarks-inline input,
+.bookmarks-new input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.bookmarks-new {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bookmarks-new > label:first-child {
+  font-weight: 600;
+}
+
+.bookmarks-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.bookmarks-new button {
+  align-self: flex-end;
+}
+
 /* Uma linha da lista: logo do formato e nome, como no menu Exportar do Power BI */
 .export-format-item {
   display: flex;
@@ -1709,7 +1860,8 @@ table.table tr:last-child td {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 200;
+  /* Acima da tela cheia do relatorio (1000) e das janelas sobre ela: o aviso precisa ser visto */
+  z-index: 1400;
 }
 
 .toast {
@@ -3022,6 +3174,29 @@ table.table tr:last-child td {
   }
   .fullscreen-header-title {
     display: none;
+  }
+}
+
+/* Relatorio no celular: as acoes passam para uma segunda linha em vez de sair da tela */
+@media (max-width: 600px) {
+  .fullscreen-view-with-chat .fullscreen-view-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px;
+  }
+  .fullscreen-view-with-chat .fullscreen-header-actions {
+    order: 3;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+  }
+  .fullscreen-view-with-chat .fullscreen-header-wrap:not(.fullscreen-header-wrap--hidden) {
+    max-height: 180px;
+  }
+  /* Com a barra aberta o botao de ocultar vai para o rodape, para nao cobrir a segunda linha de acoes */
+  .fullscreen-view-with-chat .fullscreen-header-toggle--open {
+    top: auto;
+    bottom: 8px;
   }
 }
 

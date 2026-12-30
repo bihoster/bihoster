@@ -12,6 +12,17 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.67.0 - 2026-12-30 - Indicadores pessoais
+
+No relatório em tela cheia, o botão **Indicadores** guarda a visão que você montou, para voltar a ela depois.
+
+- **O que fica guardado:** filtros, segmentações e a página.
+- **Só seu:** cada pessoa vê apenas os próprios, até 20 por relatório.
+- **Padrão:** um indicador pode ser aplicado sozinho quando o relatório abre.
+- Os avisos do sistema agora aparecem também por cima do relatório em tela cheia, e no celular os botões do relatório passam para uma segunda linha.
+
+![Lista de indicadores no relatório (dados fictícios)](img/indicadores.jpg)
+
 ## 1.66.0 - 2026-12-29 - A coleção só organiza
 
 A coleção passou a servir **só para organizar**. O acesso é dado em cada relatório, a um grupo ou a uma pessoa, em **Gerenciar acesso**.

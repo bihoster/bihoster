@@ -488,6 +488,29 @@ def shot_alert_check_now(page):
     page.wait_for_timeout(300)
 
 
+def shot_bookmarks(page):
+    """Tres indicadores de exemplo no primeiro relatorio do Inicio e a lista aberta (o estado e um texto qualquer: o Power BI
+    de mentira nao aplica filtro)."""
+    page.goto(WEB + "/")
+    page.wait_for_selector(".report-icon-card")
+    page.locator(".report-icon-card").first.click()
+    page.wait_for_url("**/report/*")
+    parts = page.url.rstrip("/").split("/")
+    workspace_id, report_id = parts[-3], parts[-1]
+    token = _admin_token()
+    path = f"/workspaces/{workspace_id}/reports/{report_id}/bookmarks"
+    if not _api("GET", path, token=token):
+        for name, is_default in (("Minha região", True), ("Fechamento do mês", False), ("Visão da diretoria", False)):
+            _api("POST", path, {"name": name, "state": "estado-de-demonstracao", "is_default": is_default}, token)
+    page.reload()
+    page.wait_for_timeout(3000)
+    page.get_by_label("Mostrar barra superior").click()
+    page.wait_for_timeout(500)
+    page.get_by_role("button", name="Indicadores").click()
+    page.wait_for_selector(".bookmarks-item")
+    page.wait_for_timeout(800)
+
+
 def _make_services():
     """Cadastra dois servicos de exemplo (so enderecos ficticios: o roteador nao existe na demonstracao)."""
     token = _admin_token()
@@ -721,6 +744,7 @@ SHOTS = [
     ("editar-pagina-de-capa", "1.65.7", (1280, 900), shot_home_cover_page),
     ("colecao-nova-so-organiza", "1.66.0", (1280, 760), shot_collection_new),
     ("membro-sem-acesso-por-colecao", "1.66.0", (1280, 900), shot_member_add),
+    ("indicadores", "1.67.0", (1280, 760), shot_bookmarks),
 ]
 
 

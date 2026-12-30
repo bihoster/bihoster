@@ -26,6 +26,7 @@ from app.core import gateway
 from app.models.favorite import Favorite
 from app.models.invite import GroupInvite
 from app.models.password_reset import PasswordResetToken
+from app.models.report_bookmark import ReportBookmark
 from app.models.settings import AppSettings
 from app.models.user import User
 from app.models.workspace import Group, GroupMember
@@ -266,6 +267,7 @@ def delete_user(
     db.query(GroupMember).filter(GroupMember.user_id == user_id).delete(synchronize_session=False)
     db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user_id).delete(synchronize_session=False)
     db.query(Favorite).filter(Favorite.user_id == user_id).delete(synchronize_session=False)
+    db.query(ReportBookmark).filter(ReportBookmark.user_id == user_id).delete(synchronize_session=False)
     chat_history.delete_user_history(db, user_id, commit=False)  # historico do chat de IA e dado da pessoa: sai junto
     db.query(GroupInvite).filter(GroupInvite.invited_by_id == user_id).update(
         {"invited_by_id": None}, synchronize_session=False

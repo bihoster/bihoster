@@ -105,6 +105,8 @@ export interface ReportEmbedHandle {
   getReportPages: () => Promise<ReportPageInfo[]>;
   /** Estado do relatorio aberto (filtros e selecoes atuais), para exportar com os "valores atuais"; null se nao der */
   captureBookmarkState: () => Promise<string | null>;
+  /** Aplica um estado salvo (indicador). Nunca deixa a pessoa numa pagina fora das escolhidas para o relatorio; falha rejeita */
+  applyBookmarkState: (state: string) => Promise<void>;
   /** Baixa os dados de uma ou mais tabelas da pagina ativa (ou de todas, sem `visualNames`) no formato pedido (padrao: csv) */
   exportTableData: (visualNames?: string | string[], format?: TableExportFormat) => Promise<void>;
   getPageMeasures: () => Promise<VisualMeasure[]>;
@@ -141,6 +143,8 @@ const RENEW_BEFORE_EXPIRY_MS = 4 * 60 * 1000;
 const MIN_RENEW_DELAY_MS = 30 * 1000;
 // Se a renovacao falhar (rede, backend), tenta de novo nesse intervalo ate o token vencer
 const RENEW_RETRY_MS = 60 * 1000;
+// Depois de aplicar um indicador, por quanto tempo uma troca de pagina atrasada ainda e conferida
+const PAGE_GUARD_MS = 5 * 1000;
 
 /** Quanto falta ate renovar o token: `expires_at` menos a margem, com piso pra nao ficar em loop. */
 function msUntilRenewal(expiresAt: string | null | undefined): number | null {
@@ -167,7 +171,9 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
   loadConfig?: () => Promise<reportsApi.EmbedConfig>;
   /** Abre exatamente esta pagina, sem navegacao entre paginas nem painel de filtros (um item da lista da TV). */
   forcePage?: string;
-}>(function ReportEmbed({ reportId, height = 600, workspaceId, zoom = 1, loadConfig, forcePage }, ref) {
+  /** Chamada uma vez, quando o relatorio aberto termina de desenhar pela primeira vez */
+  onReady?: () => void;
+}>(function ReportEmbed({ reportId, height = 600, workspaceId, zoom = 1, loadConfig, forcePage, onReady }, ref) {
   const { currentWorkspace } = useWorkspace();
   const effectiveWorkspaceId = workspaceId ?? currentWorkspace?.id;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -192,6 +198,31 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
   // As paginas do relatorio, lidas quando ele carrega (a lista nao muda): o Exportar mostra a lista de paginas na hora
   const pagesCacheRef = useRef<ReportPageInfo[] | null>(null);
   const allowedPagesRef = useRef<string[]>([]);
+  // A pagina em que o relatorio abre, para onde volta quem cairia numa pagina fora das escolhidas
+  const homePageRef = useRef<string | undefined>(undefined);
+  const pageGuardUntilRef = useRef(0);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  /** Com paginas escolhidas para o relatorio, tira a pessoa de qualquer outra. Na duvida (nao deu para ler a pagina) volta a
+   * inicial; se nem isso der, recarrega o relatorio. */
+  async function keepAllowedPage(report: pbi.Report): Promise<void> {
+    const allowed = allowedPagesRef.current;
+    if (allowed.length === 0) return;
+    try {
+      if (allowed.includes((await report.getActivePage()).name)) return;
+    } catch {
+      // Segue para a pagina inicial
+    }
+    const home = homePageRef.current ?? allowed[0];
+    try {
+      await report.setPage(home);
+      setActivePage(home);
+    } catch (err) {
+      await report.reload().catch(() => {});
+      throw err;
+    }
+  }
 
   async function loadPages(report: pbi.Report): Promise<ReportPageInfo[]> {
     const pages = await report.getPages();
@@ -292,6 +323,16 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
       } catch {
         // Sem como capturar o estado: o arquivo sai com os valores padrao do relatorio
         return null;
+      }
+    },
+    applyBookmarkState: async (state: string) => {
+      const report = embeddedRef.current;
+      if (!report) throw new Error("Relatorio nao carregado ainda.");
+      pageGuardUntilRef.current = Date.now() + PAGE_GUARD_MS;
+      try {
+        await report.bookmarksManager.applyState(state);
+      } finally {
+        await keepAllowedPage(report);
       }
     },
     getTableVisuals: async () => {
@@ -536,6 +577,8 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
     // reset do servico compartilhado nunca seria chamado (os embeds ficariam registrados nele).
     const container = containerRef.current;
     let embedded = false;
+    let readyNotified = false;
+    pageGuardUntilRef.current = 0;
     let renewTimer: ReturnType<typeof setTimeout> | null = null;
     setError(null);
     setLoading(true);
@@ -578,6 +621,12 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
         const firstForced = forcePageRef.current;
         const selectedPages = firstForced ? [firstForced] : (config.page_names ?? (config.page_name ? [config.page_name] : []));
         allowedPagesRef.current = selectedPages;
+        // Abre na pagina de capa (se estiver entre as escolhidas); sem capa, na primeira aba escolhida
+        const homePage =
+          !firstForced && config.cover_page && (selectedPages.length === 0 || selectedPages.includes(config.cover_page))
+            ? config.cover_page
+            : selectedPages[0];
+        homePageRef.current = homePage;
 
         timer.mark("embed");
         embedded = true;
@@ -587,11 +636,7 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
           embedUrl: config.embed_url,
           accessToken: config.access_token,
           tokenType: pbi.models.TokenType.Embed,
-          // Abre na pagina de capa (se estiver entre as escolhidas); sem capa, na primeira aba escolhida
-          pageName:
-            !firstForced && config.cover_page && (selectedPages.length === 0 || selectedPages.includes(config.cover_page))
-              ? config.cover_page
-              : selectedPages[0],
+          pageName: homePage,
           settings: {
             background: firstForced ? pbi.models.BackgroundType.Default : pbi.models.BackgroundType.Transparent,
             bars: { actionBar: { visible: false } },
@@ -618,6 +663,10 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
         embeddedReport.on("pageChanged", (event) => {
           const newPage = (event.detail as { newPage?: { name?: string } } | undefined)?.newPage;
           if (newPage?.name) setActivePage(newPage.name);
+          // Indicador que troca de pagina depois de responder: confere de novo
+          if (newPage?.name && selectedPages.length > 0 && !selectedPages.includes(newPage.name) && Date.now() < pageGuardUntilRef.current) {
+            keepAllowedPage(embeddedReport).catch(() => {});
+          }
           // Outra pagina, outras tabelas: a leitura antecipada recomeca quando ela terminar de desenhar
           tablePageGenRef.current += 1;
           tableCacheRef.current = null;
@@ -637,6 +686,10 @@ const ReportEmbed = forwardRef<ReportEmbedHandle, {
         embeddedReport.on("rendered", () => {
           timer.mark("rendered");
           timer.finish();
+          if (!readyNotified) {
+            readyNotified = true;
+            onReadyRef.current?.();
+          }
           // Le as tabelas da pagina logo que ela desenha, para o Exportar nao ter que procurar
           if (!tableCacheRef.current) loadTableVisuals(embeddedReport).catch(() => {});
         });

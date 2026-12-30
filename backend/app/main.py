@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.rate_limit import limiter
 from app.core.schema_migrations import ensure_schema_up_to_date
-from app.models import email_template as email_template_model, access_grant as access_grant_model, access_extension as access_extension_model, access_schedule as access_schedule_model, ai_chat_log as ai_chat_log_model, ai_conversation, ai_provider, ai_report_settings as ai_report_settings_model, ai_usage as ai_usage_model, alert, audit_dashboard, audit_log, catalog_sync as catalog_sync_model, favorite, group_permission, invite, password_reset, powerbi_connection, report, report_grant as report_grant_model, report_schedule as report_schedule_model, report_open_stat as report_open_stat_model, dataset_grant as dataset_grant_model, connection_grant as connection_grant_model, gateway as gateway_model, service as service_model, subscription, tv as tv_model, user, workspace  # noqa: F401
+from app.models import email_template as email_template_model, access_grant as access_grant_model, access_extension as access_extension_model, access_schedule as access_schedule_model, ai_chat_log as ai_chat_log_model, ai_conversation, ai_provider, ai_report_settings as ai_report_settings_model, ai_usage as ai_usage_model, alert, audit_dashboard, audit_log, catalog_sync as catalog_sync_model, favorite, group_permission, invite, password_reset, powerbi_connection, report, report_grant as report_grant_model, report_schedule as report_schedule_model, report_open_stat as report_open_stat_model, report_bookmark as report_bookmark_model, dataset_grant as dataset_grant_model, connection_grant as connection_grant_model, gateway as gateway_model, service as service_model, subscription, tv as tv_model, user, workspace  # noqa: F401
 from app.models import settings as settings_model  # noqa: F401
 from app.routers import (  # noqa: F401
     access,
@@ -54,6 +54,7 @@ from app.routers import (  # noqa: F401
     powerbi_connections,
     report_export,
     report_access,
+    report_bookmarks,
     reports,
     search,
     service_mail,
@@ -230,6 +231,7 @@ app.include_router(access.router)
 app.include_router(access_schedules.router)
 app.include_router(access_extensions.router)
 app.include_router(reports.router)
+app.include_router(report_bookmarks.router)
 app.include_router(powerbi.router)
 app.include_router(powerbi_catalog.router)
 app.include_router(powerbi_connections.router)

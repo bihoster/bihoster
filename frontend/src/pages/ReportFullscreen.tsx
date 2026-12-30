@@ -7,6 +7,7 @@ import ChatPanel from "../components/ChatPanel";
 import ChatPanelToggle from "../components/ChatPanelToggle";
 import FullscreenHeader from "../components/FullscreenHeader";
 import ExportMenu from "../components/ExportMenu";
+import ReportBookmarksMenu from "../components/ReportBookmarksMenu";
 import ReportEmbed, { type ReportEmbedHandle } from "../components/ReportEmbed";
 import ReportAlertsDrawer from "../components/alerts/ReportAlertsDrawer";
 import ReportSubscriptionsDrawer from "../components/subscriptions/ReportSubscriptionsDrawer";
@@ -37,6 +38,9 @@ export default function ReportFullscreen() {
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const embedRef = useRef<ReportEmbedHandle>(null);
+  // Qual relatorio ja terminou de desenhar (o indicador padrao so entra depois disso)
+  const [readyReportId, setReadyReportId] = useState<number | null>(null);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [zoom, setZoom] = useState(1.0);
   const [showZoomHint, setShowZoomHint] = useState(true);
   const [headerVisible, setHeaderVisible] = useState(false);
@@ -67,6 +71,7 @@ export default function ReportFullscreen() {
   useEffect(() => {
     if (invalid) return;
     let cancelled = false;
+    setReadyReportId(null);
     reportsApi
       .getReport(wsId, repId)
       .then((data) => {
@@ -114,7 +119,7 @@ export default function ReportFullscreen() {
   }, [location.key, navigate, selectWorkspace, wsId]);
 
   // Com a gaveta de assinaturas ou de alertas aberta, o Esc fecha so ela (a propria gaveta cuida disso)
-  useEscapeKey(exit, !subscriptionsOpen && !alertsOpen);
+  useEscapeKey(exit, !subscriptionsOpen && !alertsOpen && !bookmarksOpen);
 
   return (
     <div className="fullscreen-view fullscreen-view-with-chat">
@@ -161,6 +166,14 @@ export default function ReportFullscreen() {
                   <span className="material-symbols-outlined" aria-hidden="true">fit_screen</span>
                 </button>
               </div>
+              <ReportBookmarksMenu
+                key={report.id}
+                embedRef={embedRef}
+                workspaceId={wsId}
+                reportId={report.id}
+                ready={readyReportId === report.id}
+                onOpenChange={setBookmarksOpen}
+              />
               <ExportMenu embedRef={embedRef} workspaceId={wsId} reportId={repId} canExportFile={canExportFile} />
               {canSubscribe && (
                 <button
@@ -215,7 +228,15 @@ export default function ReportFullscreen() {
         {error ? (
           <p style={{ padding: 8, color: "var(--color-danger)" }}>{error}</p>
         ) : report ? (
-          <ReportEmbed ref={embedRef} key={report.id} reportId={report.id} workspaceId={wsId} height="100%" zoom={zoom} />
+          <ReportEmbed
+            ref={embedRef}
+            key={report.id}
+            reportId={report.id}
+            workspaceId={wsId}
+            height="100%"
+            zoom={zoom}
+            onReady={() => setReadyReportId(report.id)}
+          />
         ) : (
           <p style={{ padding: 8, color: "var(--color-text-muted)" }}>Carregando relatorio...</p>
         )}

@@ -49,8 +49,21 @@ vi.mock("../components/ExportMenu", () => ({
 }));
 vi.mock("../context/BrandingContext", () => ({ useBranding: () => ({ settings: null }) }));
 vi.mock("../components/ReportEmbed", () => ({
-  default: ({ reportId, workspaceId }: { reportId: number; workspaceId: number }) => (
-    <div data-testid="embed">{`relatorio ${reportId} da colecao ${workspaceId}`}</div>
+  default: ({ reportId, workspaceId, onReady }: { reportId: number; workspaceId: number; onReady?: () => void }) => (
+    <>
+      <div data-testid="embed">{`relatorio ${reportId} da colecao ${workspaceId}`}</div>
+      <button type="button" onClick={onReady}>
+        terminar de desenhar
+      </button>
+    </>
+  ),
+}));
+// Os indicadores tem teste proprio: aqui so importam o aviso de relatorio pronto e o Esc
+vi.mock("../components/ReportBookmarksMenu", () => ({
+  default: ({ ready, onOpenChange }: { ready: boolean; onOpenChange: (open: boolean) => void }) => (
+    <button type="button" onClick={() => onOpenChange(true)}>
+      {ready ? "Indicadores (pronto)" : "Indicadores"}
+    </button>
   ),
 }));
 
@@ -180,6 +193,27 @@ describe("ReportFullscreen - sair", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sair da tela cheia (Esc)" }));
 
     await waitFor(() => expect(screen.getByText("pagina da colecao")).toBeTruthy());
+  });
+});
+
+describe("ReportFullscreen - indicadores", () => {
+  it("avisa os indicadores quando o relatorio termina de desenhar", async () => {
+    abrir(["/collection/3/report/34"]);
+    await screen.findByRole("button", { name: "Indicadores" });
+
+    fireEvent.click(screen.getByRole("button", { name: "terminar de desenhar" }));
+
+    expect(screen.getByRole("button", { name: "Indicadores (pronto)" })).toBeTruthy();
+  });
+
+  it("com a lista de indicadores aberta o Esc nao sai do relatorio", async () => {
+    abrir(["/collection", "/collection/3/report/34"]);
+    fireEvent.click(await screen.findByRole("button", { name: "Indicadores" }));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.getByTestId("embed")).toBeTruthy();
+    expect(screen.queryByText("pagina da colecao")).toBeNull();
   });
 });
 

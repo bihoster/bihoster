@@ -823,3 +823,87 @@ describe("ReportEmbed - filtros para os alertas", () => {
     mocks.embedded.getActivePage.mockReset();
   });
 });
+
+describe("ReportEmbed - indicadores", () => {
+  const applyState = vi.fn();
+  const reload = vi.fn();
+  let paginaAtual = "p1";
+
+  beforeEach(() => {
+    Object.assign(mocks.embedded, { bookmarksManager: { applyState, capture: vi.fn() }, reload });
+    paginaAtual = "p1";
+    applyState.mockReset().mockResolvedValue(undefined);
+    reload.mockReset().mockResolvedValue(undefined);
+    mocks.embedded.setPage.mockReset().mockResolvedValue(undefined);
+    mocks.embedded.getActivePage.mockReset().mockImplementation(async () => ({ name: paginaAtual, getVisuals: async () => [] }));
+    getEmbedConfig.mockResolvedValue({ ...CONFIG, page_names: ["p1", "p2"], cover_page: "p2" });
+  });
+
+  async function abrir(onReady?: () => void) {
+    const ref = createRef<ReportEmbedHandle>();
+    render(<ReportEmbed ref={ref} reportId={34} onReady={onReady} />);
+    await waitFor(() => expect(mocks.service.embed).toHaveBeenCalled());
+    return ref;
+  }
+
+  it("avisa que esta pronto so na primeira vez que desenha", async () => {
+    const onReady = vi.fn();
+    await abrir(onReady);
+    expect(onReady).not.toHaveBeenCalled();
+
+    act(() => {
+      mocks.handlers.rendered();
+      mocks.handlers.rendered();
+    });
+
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("aplica o estado e nao mexe na pagina quando ela e uma das escolhidas", async () => {
+    const ref = await abrir();
+
+    await ref.current!.applyBookmarkState("estado");
+
+    expect(applyState).toHaveBeenCalledWith("estado");
+    expect(mocks.embedded.setPage).not.toHaveBeenCalled();
+  });
+
+  it("volta para a pagina de capa se o indicador levar a uma pagina fora das escolhidas", async () => {
+    const ref = await abrir();
+    applyState.mockImplementation(async () => {
+      paginaAtual = "secreta";
+    });
+
+    await act(() => ref.current!.applyBookmarkState("estado"));
+
+    expect(mocks.embedded.setPage).toHaveBeenCalledWith("p2");
+  });
+
+  it("confere tambem a troca de pagina que chega depois da resposta", async () => {
+    const ref = await abrir();
+    await ref.current!.applyBookmarkState("estado");
+    paginaAtual = "secreta";
+
+    await act(async () => {
+      (mocks.handlers.pageChanged as unknown as (e: unknown) => void)({ detail: { newPage: { name: "secreta" } } });
+    });
+
+    expect(mocks.embedded.setPage).toHaveBeenCalledWith("p2");
+  });
+
+  it("se nao der para voltar de pagina, recarrega o relatorio e avisa a falha", async () => {
+    const ref = await abrir();
+    paginaAtual = "secreta";
+    mocks.embedded.setPage.mockRejectedValue(new Error("falhou"));
+
+    await expect(ref.current!.applyBookmarkState("estado")).rejects.toThrow("falhou");
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("a falha do Power BI ao aplicar chega a quem pediu", async () => {
+    const ref = await abrir();
+    applyState.mockRejectedValue(new Error("estado invalido"));
+
+    await expect(ref.current!.applyBookmarkState("estado")).rejects.toThrow("estado invalido");
+  });
+});

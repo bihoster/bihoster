@@ -21,6 +21,7 @@ from app.core.report_lookup import report_in_workspace
 from app.models.report_grant import ReportCollection, ReportGrant, ReportInviteGrant
 from app.models.report_schedule import ReportScheduleRange
 from app.models.favorite import Favorite
+from app.models.report_bookmark import ReportBookmark
 from app.models.powerbi_connection import PowerBIConnection
 from app.models.report import Report
 from app.models.workspace import Workspace
@@ -452,6 +453,7 @@ def delete_report(
 
     report_name = report.name
     db.query(Favorite).filter(Favorite.report_id == report_id).delete(synchronize_session=False)
+    db.query(ReportBookmark).filter(ReportBookmark.report_id == report_id).delete(synchronize_session=False)
     db.query(ReportGrant).filter(ReportGrant.report_id == report_id).delete(synchronize_session=False)
     db.query(ReportCollection).filter(ReportCollection.report_id == report_id).delete(synchronize_session=False)
     db.query(ReportInviteGrant).filter(ReportInviteGrant.report_id == report_id).delete(synchronize_session=False)
