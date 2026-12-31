@@ -121,6 +121,7 @@ class DataFilterOut(BaseModel):
     table_dax: list[TableDax] = Field(default_factory=list)
     values: list[ValueOut]
     requires_identity: Optional[bool] = None
+    active: bool = False
     reports_count: int
     # O modelo ja tem funcoes mapeadas: nao da para ligar o filtro sem tira-las
     has_role_mapping: bool
@@ -180,6 +181,7 @@ def _out(db: Session, dataset: PbiDataset) -> DataFilterOut:
         table_dax=data_filter.table_dax(fields),
         values=values,
         requires_identity=dataset.is_effective_identity_required,
+        active=settings is not None and data_filter.is_active(db, dataset.pbi_dataset_id),
         reports_count=len(data_filter.reports_of_model(db, dataset.pbi_dataset_id)),
         has_role_mapping=data_filter.has_role_grants(db, dataset.pbi_dataset_id),
         configured_on_dataset_id=elsewhere[0] if elsewhere else None,
@@ -194,6 +196,19 @@ def _drop_cached_tokens(db: Session, dataset: PbiDataset) -> None:
 @router.get("", response_model=DataFilterOut)
 def get_data_filter(dataset_id: int, db: Session = Depends(get_db), _: User = Depends(require_dataset_permission("modelo.seguranca"))):
     return _out(db, _dataset_or_404(db, dataset_id))
+
+
+@router.post("/check", response_model=DataFilterOut)
+def check_data_filter(dataset_id: int, db: Session = Depends(get_db), _: User = Depends(require_dataset_permission("modelo.seguranca"))):
+    """Pergunta ao Power BI se a funcao ja foi publicada; se foi, o filtro passa a valer."""
+    dataset = _dataset_or_404(db, dataset_id)
+    source = _model_source(db, dataset)
+    if _own_settings(db, dataset) and source:
+        connection, pbi_workspace_id = source[0], source[1].pbi_workspace_id
+        if powerbi.dataset_requires_effective_identity(connection, pbi_workspace_id, dataset.pbi_dataset_id):
+            data_filter.mark_active(db, dataset.pbi_dataset_id)
+            _drop_cached_tokens(db, dataset)
+    return _out(db, dataset)
 
 
 @router.put("", response_model=DataFilterOut)
@@ -229,6 +244,8 @@ def put_data_filter(
         db.add(DatasetFilterValue(dataset_id=dataset.id, group_id=group_id, user_id=user_id, field_key=key, value=value, all_values=all_values))
     removed = data_filter.drop_thumbnails(db, data_filter.reports_of_model(db, dataset.pbi_dataset_id))
     db.commit()
+    if data_filter.is_active(db, dataset.pbi_dataset_id):  # modelo que ja exigia identidade: fica gravado
+        data_filter.mark_active(db, dataset.pbi_dataset_id)
 
     _drop_cached_tokens(db, dataset)
     log_action(  # nunca os valores

@@ -86,7 +86,7 @@ describe("SubjectFilterEditor", () => {
     await abrirCartao("Nome");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Alfa" }));
-    expect(screen.getByText(/ficam bloqueados até você criar a função/)).toBeTruthy();
+    expect(screen.getByText(/todos com acesso continuam vendo tudo/)).toBeTruthy();
     expect(mocks.save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
 

@@ -93,7 +93,8 @@ export default function PermissionsPanel({
       if (own.length === 0) return [];
       return [`${field.label}: ${own.some((v) => v.all_values) ? "todos" : own.map((v) => v.value).join(", ")}`];
     });
-    return parts.length ? `Filtro: ${parts.join(" · ")}` : "Filtro: sem limite próprio";
+    const title = filter.active === false ? "Filtro (ainda não vale)" : "Filtro";
+    return parts.length ? `${title}: ${parts.join(" · ")}` : `${title}: sem limite próprio`;
   }
 
   function menuItem(icon: string, label: string, run: () => void, close: () => void, danger = false) {

@@ -12,6 +12,15 @@ Aceita .png, .jpg e .gif (o GIF anima sozinho). Mantenha cada arquivo abaixo de 
 Toda tag nova precisa de uma seção aqui antes de ser criada.
 -->
 
+## 1.70.0 - 2026-12-31 - Filtro de dados sem travar o relatório
+
+### Enquanto a função não é publicada
+
+- Ligar o filtro não bloqueia mais o relatório. Ele abre normalmente, **sem filtro**, e a tela avisa: "Filtro ainda não está valendo: todos veem tudo".
+- Assim que a função é publicada no Power BI, o filtro passa a valer. O botão "Já publiquei: conferir" faz essa verificação.
+- Exportar, assinaturas, Modo TV, alertas e chat de IA continuam bloqueados nesse intervalo.
+- Depois que o filtro valeu uma vez, se a função sumir o relatório volta a ser bloqueado.
+
 ## 1.69.0 - 2026-12-30 - Três pontinhos em Gerenciar acesso e filtro sem digitar
 
 ### Gerenciar acesso com três pontinhos

@@ -5,6 +5,7 @@ import type { DataFilter, FilterColumn, FilterField, FilterValueInput } from "..
 import { useToast } from "../../context/ToastContext";
 import { copyText } from "../../utils/clipboard";
 import { keyFromLabel } from "../../utils/filterKey";
+import PendingFilter from "./PendingFilter";
 
 export interface FilterSubject {
   kind: "user" | "group";
@@ -240,7 +241,7 @@ export default function SubjectFilterEditor({
           <p className="df-warning" role="alert">
             {filter.enabled
               ? "Este filtro é novo neste modelo: ele só funciona depois de colar o código dele no Power BI e publicar."
-              : "É o primeiro filtro deste modelo: os relatórios dele ficam bloqueados até você criar a função no Power BI e publicar. As miniaturas são apagadas."}
+              : "É o primeiro filtro deste modelo. Ele só começa a valer depois que a função for publicada no Power BI: até lá, todos com acesso continuam vendo tudo. As miniaturas são apagadas."}
           </p>
           <div className="df-actions">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => { setConfirming(null); save(); }}>Aplicar</button>
@@ -249,7 +250,18 @@ export default function SubjectFilterEditor({
         </div>
       )}
 
-      {published && (
+      {filter.enabled && filter.active === false && (
+        <PendingFilter
+          datasetId={datasetId}
+          onChecked={(next) => {
+            latest.current = { ...latest.current, filter: next };
+            setFilter(next);
+            onSaved(next);
+          }}
+        />
+      )}
+
+      {(published || (filter.enabled && filter.active === false)) && (
         <div className="df-item">
           <p className="df-hint">Falta o passo no Power BI: na função <strong>{filter.role_name}</strong>, cole o código e publique.</p>
           {blocks.map((block) => (

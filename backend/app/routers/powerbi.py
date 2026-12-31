@@ -112,13 +112,13 @@ def _get_connection_or_error(db: Session, report: Report) -> PowerBIConnection:
     return connection
 
 
-def _get_report_static(connection: PowerBIConnection, workspace_id: int, report: Report) -> dict:
+def _get_report_static(connection: PowerBIConnection, workspace_id: int, report: Report, allow_pending: bool = False) -> dict:
     """URL de embed e exigencia de RLS do relatorio, com cache (ver _REPORT_STATIC_CACHE_TTL)."""
     _prune_expired(_report_static_cache)
     cache_key = (report.collection_id, report.id)  # chave do relatorio, nao da coleção do caminho (v1.54.0)
     cached = _report_static_cache.get(cache_key)
     if cached:
-        return _deny_filter_without_identity(report, cached[1])
+        return _deny_filter_without_identity(report, cached[1], allow_pending)
 
     details = powerbi.get_report_details(connection, report.pbi_workspace_id, report.pbi_report_id)
     needs_identity = bool(report.pbi_dataset_id) and powerbi.dataset_requires_effective_identity(
@@ -126,7 +126,7 @@ def _get_report_static(connection: PowerBIConnection, workspace_id: int, report:
     )
     static = {"embed_url": details["embedUrl"], "needs_identity": needs_identity, "dataset_id": details.get("datasetId")}
     _report_static_cache[cache_key] = (datetime.now(timezone.utc) + _REPORT_STATIC_CACHE_TTL, static)
-    return _deny_filter_without_identity(report, static)
+    return _deny_filter_without_identity(report, static, allow_pending)
 
 
 def _has_data_filter(report: Report) -> bool:
@@ -147,7 +147,7 @@ def _points_to_other_filtered_model(report: Report, actual: Optional[str]) -> bo
             db.close()
 
 
-def _deny_filter_without_identity(report: Report, static: dict) -> dict:
+def _deny_filter_without_identity(report: Report, static: dict, allow_pending: bool = False) -> dict:
     """Modelo com filtro de dados que o Power BI diz nao exigir identidade: NEGA (diferente do mapeamento de funcoes), senao
     a pessoa veria tudo. Conferido tambem quando vem do cache, porque o filtro pode ter sido ligado depois."""
     if _points_to_other_filtered_model(report, static.get("dataset_id")):
@@ -155,8 +155,15 @@ def _deny_filter_without_identity(report: Report, static: dict) -> dict:
             "O cadastro deste relatório aponta um modelo diferente do que o Power BI usa, e esse modelo tem filtro de dados. "
             "Peça a quem cuida dos acessos para conferir o cadastro."
         )
-    if not static["needs_identity"] and _has_data_filter(report):
+    if not _has_data_filter(report):
+        return static
+    if static["needs_identity"]:
+        data_filter.mark_report_active(report)
+    else:
         _report_static_cache.pop((report.collection_id, report.id), None)
+        # Filtro que nunca valeu: so a abertura na tela segue, sem filtro. Saidas de dado continuam bloqueadas
+        if allow_pending and not data_filter.report_filter_is_active(report):
+            return static
         raise powerbi.DataFilterBlocked(
             "Este relatório tem filtro de dados, mas o modelo no Power BI não tem a função de segurança publicada. "
             "Peça a quem cuida dos acessos para conferir."
@@ -179,13 +186,14 @@ def _generate_embed_config(
     username: Optional[str],
     roles: Optional[list[str]] = None,
     custom_data: Optional[str] = None,
+    allow_pending: bool = False,
 ) -> tuple[EmbedConfig, bool]:
     """Gera o embed token e monta a configuracao. Devolve (config, relatorio_exige_identidade).
     `username` e `roles` so entram no token quando o dataset tem RLS."""
-    static = _get_report_static(connection, workspace_id, report)
+    static = _get_report_static(connection, workspace_id, report, allow_pending)
     needs_identity = static["needs_identity"]
     # Caminho que nao leva o customData (token compartilhado, TV, aquecimento) nao gera token de modelo com filtro
-    if custom_data is None and _has_data_filter(report):
+    if custom_data is None and _has_data_filter(report) and not (allow_pending and not needs_identity):
         raise powerbi.DataFilterBlocked("Este relatório tem filtro de dados e não pode ser aberto por este caminho.")
     extra = {} if custom_data is None else {"custom_data": custom_data}
     try:
@@ -262,7 +270,7 @@ def _embed_with_mapped_roles(db: Session, workspace_id: int, report: Report, cur
     if not dataset_security.has_mapping(db, report):
         return None
     connection = _get_connection_or_error(db, report)
-    static = _get_report_static(connection, workspace_id, report)
+    static = _get_report_static(connection, workspace_id, report, allow_pending=True)
     if not static["needs_identity"]:
         return None
     try:
@@ -324,8 +332,10 @@ def get_embed_config(
     connection = _get_connection_or_error(db, report)
 
     # PowerBIError propaga pro handler global em main.py (converte pra 502 automaticamente).
-    config, needs_identity = _generate_embed_config(connection, workspace_id, report, current_user.email)
-    _store_embed_config(report.collection_id, report.id, current_user.id, config, needs_identity)
+    config, needs_identity = _generate_embed_config(connection, workspace_id, report, current_user.email, allow_pending=True)
+    # Token sem filtro de um filtro ainda pendente nao fica guardado: publicada a funcao, ele tem que valer na hora
+    if not _has_data_filter(report):
+        _store_embed_config(report.collection_id, report.id, current_user.id, config, needs_identity)
     return config
 
 

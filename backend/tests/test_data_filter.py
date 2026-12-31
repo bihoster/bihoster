@@ -17,6 +17,8 @@ from app.routers import powerbi as embed_router
 from tests.test_dataset_security import _abrir, _entrar_no_grupo, cena  # noqa: F401
 from tests.test_powerbi_cache_sharing import _embed, _token
 
+from app.routers import powerbi as powerbi_router
+
 CAMPOS = [{"key": "empresa", "label": "Empresa"}, {"key": "unidade", "label": "Unidade"}]
 
 
@@ -81,10 +83,31 @@ class TestEmbed:
         assert resposta.status_code == 403 and "1000" in resposta.json()["detail"]
         gerador.assert_not_called()
 
-    def test_modelo_que_nao_exige_identidade_nega_mesmo_com_valores_e_token_em_cache(self, client, cena):
-        antigo = _embed(client, cena["ana"], cena["workspace"], cena["rel1"], generate=_gerador(), rls=False)
-        assert antigo.status_code == 200
+    def test_funcao_ainda_nao_publicada_abre_sem_filtro_e_nao_guarda_o_token(self, client, db_session, cena):
+        cena["ds1"].is_effective_identity_required = False
+        db_session.commit()
         _ligar(client, cena, _completo(cena))
+
+        for _ in range(2):
+            gerador = _gerador()
+            resposta = _embed(client, cena["ana"], cena["workspace"], cena["rel1"], generate=gerador, rls=False)
+            assert resposta.status_code == 200
+            assert "custom_data" not in gerador.call_args.kwargs and gerador.call_args.kwargs["dataset_id"] is None
+            gerador.assert_called_once()
+        assert client.get(_url(cena), headers=cena["admin"]).json()["active"] is False
+
+        gerador = _gerador()
+        resposta = _embed(client, cena["ana"], cena["workspace"], cena["rel1"], generate=gerador, rls=True)
+        assert resposta.status_code == 200 and gerador.call_args.kwargs["custom_data"] == "|empresa:Alfa|unidade:*|"
+
+    def test_depois_que_valeu_funcao_sumida_bloqueia(self, client, db_session, cena):
+        cena["ds1"].is_effective_identity_required = False
+        db_session.commit()
+        _ligar(client, cena, _completo(cena))
+        assert _abrir(client, cena, "ana")[0].status_code == 200
+        assert client.get(_url(cena), headers=cena["admin"]).json()["active"] is True
+        powerbi_router._report_static_cache.clear()
+        powerbi_router._embed_cache.clear()
         gerador = _gerador()
 
         resposta = _embed(client, cena["ana"], cena["workspace"], cena["rel1"], generate=gerador, rls=False)

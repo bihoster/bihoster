@@ -4,6 +4,7 @@ import * as filterApi from "../../api/dataFilter";
 import type { BlockedPerson, DataFilter, FilterFieldInfo, FilterValue } from "../../api/dataFilter";
 import { useToast } from "../../context/ToastContext";
 import { copyText } from "../../utils/clipboard";
+import PendingFilter from "./PendingFilter";
 import SubjectFilterEditor, { type FilterSubject } from "./SubjectFilterEditor";
 
 interface SectionProps {
@@ -133,8 +134,14 @@ function DataFilterOverview({ datasetId, version, onSaved, listed = [] }: Sectio
       {filter.has_role_mapping && (
         <p className="auth-error" role="alert">Há funções mapeadas em Segurança dos dados junto com o filtro, e por isso ninguém abre. Tire o mapeamento.</p>
       )}
-      {filter.requires_identity === false && (
-        <p className="auth-error" role="alert">Os relatórios estão bloqueados: falta criar a função no Power BI, publicar e sincronizar.</p>
+      {filter.active === false && (
+        <PendingFilter
+          datasetId={datasetId}
+          onChecked={(next) => {
+            apply(next);
+            onSaved?.(next);
+          }}
+        />
       )}
 
       <p className="df-hint">Feito uma vez no Power BI Desktop (e de novo só quando criar um filtro novo):</p>

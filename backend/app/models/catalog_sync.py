@@ -81,6 +81,8 @@ class DatasetFilterSettings(Base):
     role_name = Column(String, nullable=False)
     # JSON: [{"key": "empresa", "label": "Empresa"}], na ordem em que entram no customData
     fields_json = Column(Text, nullable=False)
+    # Vira True quando o Power BI passa a exigir identidade (funcao publicada). Nulo = ainda nao valeu: o relatorio abre sem filtro
+    active = Column(Boolean, nullable=True)
 
 
 class DatasetFilterValue(Base):

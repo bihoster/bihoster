@@ -30,6 +30,8 @@ export interface DataFilter {
   dataset_id: number;
   name: string;
   enabled: boolean;
+  /** Falso: a função ainda não foi publicada no Power BI e o filtro não vale */
+  active?: boolean;
   role_name: string | null;
   fields: FilterFieldInfo[];
   /** Um DAX por tabela, com os campos dela ligados por && */
@@ -59,6 +61,12 @@ export interface BlockedPerson {
 
 export async function getDataFilter(datasetId: number): Promise<DataFilter> {
   const { data } = await api.get(`/catalog/datasets/${datasetId}/data-filter`);
+  return data;
+}
+
+/** Pergunta ao Power BI se a função já foi publicada */
+export async function checkDataFilter(datasetId: number): Promise<DataFilter> {
+  const { data } = await api.post(`/catalog/datasets/${datasetId}/data-filter/check`);
   return data;
 }
 

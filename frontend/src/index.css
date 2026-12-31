@@ -7260,3 +7260,4 @@ table.table tr:last-child td {
 .pbf-clear { border: 0; background: none; color: var(--color-text-muted); padding: 0 10px; cursor: pointer; }
 .pbf-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
 .rpt-drawer-body[hidden] { display: none; }
+.df-pending { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 2px solid #d97706; border-radius: 8px; }

@@ -106,6 +106,42 @@ def report_is_filtered(report) -> bool:
         db.close()
 
 
+def is_active(db: Session, pbi_dataset_id: str | None) -> bool:
+    """O filtro ja valeu alguma vez: a funcao foi vista publicada. A partir dai, sumir a funcao bloqueia o relatorio."""
+    settings = settings_for_model(db, pbi_dataset_id)
+    if any(s.active for s in settings):
+        return True
+    ids = [s.dataset_id for s in settings] or [-1]
+    return db.query(PbiDataset.id).filter(PbiDataset.id.in_(ids), PbiDataset.is_effective_identity_required.is_(True)).first() is not None
+
+
+def _with_session(report, work):
+    db = object_session(report)
+    if db is not None:
+        return work(db)
+    db = database.SessionLocal()
+    try:
+        return work(db)
+    finally:
+        db.close()
+
+
+def report_filter_is_active(report) -> bool:
+    return _with_session(report, lambda db: is_active(db, report.pbi_dataset_id))
+
+
+def mark_active(db: Session, pbi_dataset_id: str | None) -> None:
+    pending = [s for s in settings_for_model(db, pbi_dataset_id) if not s.active]
+    for settings in pending:
+        settings.active = True
+    if pending:
+        db.commit()
+
+
+def mark_report_active(report) -> None:
+    _with_session(report, lambda db: mark_active(db, report.pbi_dataset_id))
+
+
 def has_role_grants(db: Session, pbi_dataset_id: str) -> bool:
     return db.query(DatasetRoleGrant.id).filter(DatasetRoleGrant.dataset_id.in_(_same_model_ids(db, pbi_dataset_id))).first() is not None
 
