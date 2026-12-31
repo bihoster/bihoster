@@ -730,12 +730,8 @@ def shot_subject_filter(page):
     page.wait_for_timeout(600)
 
 
-def shot_report_denied(page):
-    """Relatorio que a pessoa nao pode abrir: so o motivo, sem a dica sobre a conexao."""
-    import seed_extra
-
-    seed_extra.seed_data_filter()
-    # O modelo deixa de exigir identidade (funcao nao publicada): o relatorio nao abre e a tela explica
+def _model_without_role(active):
+    """O modelo da demonstracao passa a nao exigir identidade, como antes de a funcao ser publicada."""
     import os
     import sqlite3
     import tempfile
@@ -744,8 +740,28 @@ def shot_report_denied(page):
     demo = Path(os.environ.get("DEMO_DIR") or Path(tempfile.gettempdir()) / "bihoster-demo")
     connection = sqlite3.connect(demo / "demo.db")
     connection.execute("UPDATE pbi_datasets SET is_effective_identity_required = 0 WHERE is_effective_identity_required = 1")
+    connection.execute("UPDATE dataset_filter_settings SET active = ? WHERE id > 0", (active,))
     connection.commit()
     connection.close()
+
+
+def shot_filter_pending(page):
+    """Filtro salvo com a funcao ainda nao publicada: o aviso de que todos veem tudo."""
+    _open_filter_panel(page)
+    _model_without_role(None)
+    page.locator(".rpt-entry", has_text="Ana Souza").get_by_role("button", name="Mais opções").click()
+    page.get_by_role("button", name="Filtro de dados").click()
+    page.locator(".df-pending").wait_for()
+    page.wait_for_timeout(600)
+
+
+def shot_report_denied(page):
+    """Relatorio que a pessoa nao pode abrir: so o motivo, sem a dica sobre a conexao."""
+    import seed_extra
+
+    seed_extra.seed_data_filter()
+    # O filtro ja valeu e a funcao sumiu do modelo: o relatorio nao abre e a tela explica
+    _model_without_role(1)
     page.goto(WEB + "/")
     page.wait_for_selector(".report-icon-card")
     page.wait_for_timeout(1500)
@@ -823,6 +839,7 @@ SHOTS = [
     ("membro-sem-acesso-por-colecao", "1.66.0", (1280, 900), shot_member_add),
     ("indicadores", "1.67.0", (1280, 760), shot_bookmarks),
     ("filtro-de-dados", "1.68.0", (1280, 1500), shot_data_filter),
+    ("filtro-aguardando-funcao", "1.69.2", (1280, 800), shot_filter_pending),
     ("relatorio-sem-acesso", "1.68.1", (1280, 320), shot_report_denied),
 ]
 
